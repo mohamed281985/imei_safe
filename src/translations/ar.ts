@@ -312,6 +312,8 @@ export default {
   "loss_date": "تاريخ الفقد",
   "status": "الحالة",
   "active": "نشط",
+  "personal_phone_requires_approved_registration": "لا يمكنك عرض الهاتف للبيع إلا إذا كان مسجلًا باسمك وحالة تسجيله «موافق عليه».",
+  "inactive": "غير نشط",
   "resolved": "تم حله",
   "phone_lost_message": "هذا الهاتف مفقود",
   

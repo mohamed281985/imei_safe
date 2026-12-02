@@ -7652,6 +7652,58 @@ app.post('/api/create-phone', verifyJwtToken, async (req, res) => {
       }
     }
 
+    if (!isBusinessSeller && !isAdminSeller) {
+      const personalImeiHash = getImeiHash(rawImei);
+      const normalizedPersonalImei = normalizeDigitsOnly(rawImei);
+      const registrationColumns = 'id, imei, imei_hash, status, user_id, registration_date, created_at';
+      const [hashedRegistrationsResult, legacyRegistrationsResult] = await Promise.all([
+        supabase
+          .from('registered_phones')
+          .select(registrationColumns)
+          .eq('imei_hash', personalImeiHash),
+        supabase
+          .from('registered_phones')
+          .select(registrationColumns)
+          .is('imei_hash', null)
+      ]);
+
+      const registrationLookupError = hashedRegistrationsResult.error || legacyRegistrationsResult.error;
+      if (registrationLookupError) {
+        return sendError(res, 500, 'تعذر التحقق من اعتماد تسجيل الهاتف', registrationLookupError);
+      }
+
+      const matchingPersonalRegistrations = [
+        ...(hashedRegistrationsResult.data || []),
+        ...(legacyRegistrationsResult.data || [])
+      ].filter((registration) => {
+        if (personalImeiHash && registration.imei_hash === personalImeiHash) return true;
+        try {
+          const registeredImei = registration.imei ? decryptField(registration.imei) : '';
+          return normalizeDigitsOnly(registeredImei) === normalizedPersonalImei;
+        } catch (error) {
+          console.warn('Unable to compare personal seller IMEI registration:', error?.message || error);
+          return false;
+        }
+      });
+
+      matchingPersonalRegistrations.sort((left, right) => {
+        const leftDate = Date.parse(left.registration_date || left.created_at || '') || 0;
+        const rightDate = Date.parse(right.registration_date || right.created_at || '') || 0;
+        return rightDate - leftDate;
+      });
+
+      const latestPersonalRegistration = matchingPersonalRegistrations[0];
+      if (
+        latestPersonalRegistration?.user_id !== userId ||
+        String(latestPersonalRegistration?.status || '').toLowerCase() !== 'approved'
+      ) {
+        return res.status(403).json({
+          success: false,
+          error: 'phone_registration_not_approved'
+        });
+      }
+    }
+
     if (isBusinessSeller || isAdminSeller) {
       const normalizedImeiForBusiness = normalizeDigitsOnly(rawImei);
       const imeiHashForBusiness = getImeiHash(rawImei);

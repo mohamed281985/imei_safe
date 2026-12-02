@@ -65,6 +65,9 @@ const getCreatePhoneErrorMessage = (error: any, translate: (key: string) => stri
   if (responseData?.hasActiveReport || responseData?.error === 'imei_has_active_report') {
     return translate('business_imei_has_active_report');
   }
+  if (responseData?.error === 'phone_registration_not_approved') {
+    return translate('personal_phone_requires_approved_registration');
+  }
   if (responseData?.error === 'imei_already_registered') return translate('business_imei_already_registered');
   if (responseData?.error === 'phone_already_advertised') return translate('business_imei_already_advertised');
   return '';

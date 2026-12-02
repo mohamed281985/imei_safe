@@ -297,6 +297,8 @@ export default {
   "loss_date": "Loss Date",
   "status": "Status",
   "active": "Active",
+  "personal_phone_requires_approved_registration": "You can list this phone for sale only if it is registered to you and its registration status is approved.",
+  "inactive": "Inactive",
   "resolved": "Resolved",
   "phone_lost_message": "This phone is lost",
   

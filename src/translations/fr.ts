@@ -309,6 +309,8 @@ export default {
   "loss_date": "Date de perte",
   "status": "Statut",
   "active": "Actif",
+  "personal_phone_requires_approved_registration": "Vous ne pouvez mettre ce téléphone en vente que s’il est enregistré à votre nom et que son statut d’enregistrement est approuvé.",
+  "inactive": "Inactif",
   "resolved": "Résolu",
   "phone_lost_message": "Ce téléphone est perdu",
 

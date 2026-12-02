@@ -301,6 +301,8 @@ export default {
   "loss_date": "हानि की तारीख",
   "status": "स्थिति",
   "active": "सक्रिय",
+  "personal_phone_requires_approved_registration": "आप यह फ़ोन तभी बिक्री के लिए सूचीबद्ध कर सकते हैं जब यह आपके नाम पर पंजीकृत हो और इसकी पंजीकरण स्थिति स्वीकृत हो।",
+  "inactive": "निष्क्रिय",
   "resolved": "हल किया गया",
   "phone_lost_message": "यह फ़ोन खो गया है",
 

@@ -280,6 +280,8 @@ console.log("phonesData", JSON.stringify(phonesData, null, 2));
     switch (status) {
       case 'active':
         return t('active');
+      case 'inactive':
+        return t('inactive');
       case 'pending':
         return t('pending_review');
       case 'rejected':
