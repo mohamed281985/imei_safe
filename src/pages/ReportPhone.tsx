@@ -221,6 +221,7 @@ const ReportPhone: React.FC = () => {
 
   const reportImageInputRef = React.useRef<HTMLInputElement>(null);
   const receiptImageInputRef = React.useRef<HTMLInputElement>(null);
+  const imeiLookupRequestRef = useRef(0);
 
   const [shareWhatsApp, setShareWhatsApp] = useState(false);
   const [whatsappNumber, setWhatsappNumber] = useState('');
@@ -350,6 +351,24 @@ const ReportPhone: React.FC = () => {
     if (step === 1) {
       if (!/^\d{15}$/.test(formData.imei.trim())) {
         toast({ title: t('error'), description: t('imei_hint'), variant: 'destructive' });
+        return false;
+      }
+
+      if (isQuickMode && (
+        activeReportWarning === 'quick_report_active_blocked' ||
+        activeReportWarning === 'quick_report_cooldown_blocked'
+      )) {
+        toast({ title: t('info'), description: t(activeReportWarning) });
+        return false;
+      }
+
+      if (isQuickMode && !isImeiValid) {
+        const description = isLoading
+          ? t('checking_imei_availability')
+          : activeReportWarning
+            ? t(activeReportWarning)
+            : t('error_fetching_data');
+        toast({ title: t('info'), description });
         return false;
       }
 
@@ -618,12 +637,19 @@ const ReportPhone: React.FC = () => {
     };
 
     const fetchMaskedImeiInfo = async () => {
+      const requestId = ++imeiLookupRequestRef.current;
       if (imeiValue.length !== 15) {
         resetFormForNewReport();
+        setIsLoading(false);
         return;
       }
       setIsLoading(true);
       try {
+        if (isQuickMode) {
+          setIsImeiValid(false);
+          setActiveReportWarning(null);
+        }
+
         let jwtToken = '';
         try {
           const sessionResp = await supabase.auth.getSession();
@@ -631,15 +657,41 @@ const ReportPhone: React.FC = () => {
         } catch (e) {
           jwtToken = '';
         }
+
+        if (requestId !== imeiLookupRequestRef.current) return;
+
+        if (isQuickMode) {
+          const availabilityResp = await axiosInstance.post('/api/check-quick-report-availability', { imei: imeiValue });
+          if (requestId !== imeiLookupRequestRef.current) return;
+
+          const availability = availabilityResp?.data;
+          if (typeof availability?.available !== 'boolean') {
+            throw new Error('Invalid quick report availability response');
+          }
+          if (!availability.available) {
+            resetFormForNewReport();
+            const warning = availability.reason === 'active_report'
+              ? 'quick_report_active_blocked'
+              : 'quick_report_cooldown_blocked';
+            setActiveReportWarning(warning);
+            setIsImeiValid(false);
+            toast({ title: t('info'), description: t(warning) });
+            return;
+          }
+        }
+
         const resp = await axiosInstance.post('/api/imei-masked-info', { imei: imeiValue, userId: user?.id });
+        if (requestId !== imeiLookupRequestRef.current) return;
         const result = resp?.data;
         resultRef.current = result;
 
         let checkResult: any = null;
         try {
           const resp2 = await axiosInstance.post('/api/check-imei', { imei: imeiValue, userId: user?.id });
+          if (requestId !== imeiLookupRequestRef.current) return;
           if (resp2 && resp2.data) checkResult = resp2.data;
         } catch (e) {
+          if (requestId !== imeiLookupRequestRef.current) return;
           // endpoint may not exist or be unreachable; ignore
         }
 
@@ -938,16 +990,17 @@ const ReportPhone: React.FC = () => {
           return;
         }
       } catch (error) {
+        if (requestId !== imeiLookupRequestRef.current) return;
         const invalidImei = (error as any)?.response?.data?.error === 'invalid_imei';
         toast({ title: t('error'), description: invalidImei ? t('invalid_imei') : t('error_fetching_data'), variant: 'destructive' });
         setIsImeiValid(false);
       } finally {
-        setIsLoading(false);
+        if (requestId === imeiLookupRequestRef.current) setIsLoading(false);
       }
     };
 
     fetchMaskedImeiInfo();
-  }, [formData.imei, t, toast, user]);
+  }, [formData.imei, isQuickMode, t, toast, user]);
 
   useEffect(() => {
     try {
@@ -1268,6 +1321,18 @@ const ReportPhone: React.FC = () => {
                 <p className="text-red-700 font-semibold text-base">
                   {t(activeReportWarning)}
                 </p>
+                {isQuickMode && (
+                  activeReportWarning === 'quick_report_active_blocked' ||
+                  activeReportWarning === 'quick_report_cooldown_blocked'
+                ) && (
+                  <Button
+                    type="button"
+                    onClick={() => navigate('/dashboard')}
+                    className="mt-4 bg-orange-600 font-bold text-white hover:bg-orange-700"
+                  >
+                    {t('go_to_dashboard_for_permanent_report')}
+                  </Button>
+                )}
               </div>
             )}
             {currentStep === 1 && (activeReportWarning === 'this_phone_registered_to_another_account' || activeReportWarning === 'this_phone_registered_to_another_account_cannot_report') && (

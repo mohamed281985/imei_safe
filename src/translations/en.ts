@@ -232,6 +232,10 @@ export default {
   "remove": "Remove",
   "optional": "Optional",
   "imei_hint": "Enter 15-digit IMEI number",
+  "quick_report_active_blocked": "A report is already active for this phone, so a quick report cannot be submitted. To file a permanent report, return to the dashboard and select “Report”.",
+  "quick_report_cooldown_blocked": "A quick report was submitted for this account or IMEI within the last 90 days. To file a permanent report, return to the dashboard and select “Report”.",
+  "go_to_dashboard_for_permanent_report": "Return to dashboard and select “Report”",
+  "checking_imei_availability": "Checking this IMEI. Please wait.",
   "upload_police_report": "Upload Police Report (Optional)",
   
   // Search

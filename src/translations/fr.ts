@@ -243,6 +243,10 @@ export default {
   "remove": "Supprimer",
   "optional": "Optionnel",
   "imei_hint": "Entrez le numéro IMEI à 15 chiffres",
+  "quick_report_active_blocked": "Un signalement est déjà actif pour ce téléphone ; un signalement rapide ne peut pas être soumis. Pour déposer un signalement permanent, retournez au tableau de bord et sélectionnez « Signaler ».",
+  "quick_report_cooldown_blocked": "Un signalement rapide a été soumis pour ce compte ou cet IMEI au cours des 90 derniers jours. Pour déposer un signalement permanent, retournez au tableau de bord et sélectionnez « Signaler ».",
+  "go_to_dashboard_for_permanent_report": "Retourner au tableau de bord et sélectionner « Signaler »",
+  "checking_imei_availability": "Vérification de cet IMEI en cours. Veuillez patienter.",
   "upload_police_report": "Téléverser le procès-verbal (optionnel)",
 
   // Search

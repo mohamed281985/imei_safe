@@ -247,6 +247,10 @@ export default {
   "remove": "إزالة",
   "optional": "اختياري",
   "imei_hint": "ادخل رقم IMEI المكون من 15 رقم",
+  "quick_report_active_blocked": "لا يمكن تقديم بلاغ سريع لهذا الهاتف لوجود بلاغ نشط عليه. إذا أردت تقديم بلاغ دائم، ارجع إلى لوحة التحكم واضغط «إخطار».",
+  "quick_report_cooldown_blocked": "سبق تقديم بلاغ سريع لهذا الحساب أو رقم IMEI خلال آخر 90 يومًا. إذا أردت تقديم بلاغ دائم، ارجع إلى لوحة التحكم واضغط «إخطار».",
+  "go_to_dashboard_for_permanent_report": "العودة للوحة التحكم واختيار «إخطار»",
+  "checking_imei_availability": "جارٍ التحقق من رقم IMEI، يرجى الانتظار.",
   "upload_police_report": "رفع صورة المحضر (اختياري)",
   
   // Search

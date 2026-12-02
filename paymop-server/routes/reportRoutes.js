@@ -1,6 +1,7 @@
 import { validateImageFile } from '../utils/imageValidator.js';
 import { SECURITY_CONFIG } from '../config/security.js';
 import { isImeiAllowed } from '../utils/imeiValidator.js';
+import { isQuickReportCooldownComplete, isReportCurrentlyActive } from '../utils/reportStatus.js';
 
 export function registerReportRoutes({
   app,
@@ -36,6 +37,79 @@ export function registerReportRoutes({
       return null;
     }
   };
+
+  const checkQuickReportAvailability = async (userId, imei) => {
+    const incomingImeiHash = getImeiHash(imei);
+    const normalizedIncomingImei = normalizeDigitsOnly(imei);
+    const matchesIncomingImei = (report) => {
+      if (incomingImeiHash && report.imei_hash === incomingImeiHash) return true;
+      try {
+        const existingImei = decryptField(report.imei) || report.imei || '';
+        return normalizeDigitsOnly(existingImei) === normalizedIncomingImei;
+      } catch (decryptError) {
+        console.warn('Unable to compare quick report IMEI:', decryptError?.message || decryptError);
+        return false;
+      }
+    };
+
+    const { data: quickReports, error: quickReportsError } = await supabase
+      .from('phone_reports')
+      .select('id, user_id, imei, imei_hash, status, report_mode, expiry, report_date, created_at')
+      .eq('report_mode', 'quick');
+    if (quickReportsError) throw quickReportsError;
+
+    let activeReports = [];
+    if (incomingImeiHash) {
+      const { data: hashedReports, error: hashedReportsError } = await supabase
+        .from('phone_reports')
+        .select('id, imei, imei_hash, status, report_mode, expiry, report_date, created_at')
+        .eq('status', 'active')
+        .eq('imei_hash', incomingImeiHash);
+      if (hashedReportsError) throw hashedReportsError;
+      activeReports = hashedReports || [];
+    }
+
+    const { data: legacyReports, error: legacyReportsError } = await supabase
+      .from('phone_reports')
+      .select('id, imei, imei_hash, status, report_mode, expiry, report_date, created_at')
+      .eq('status', 'active')
+      .is('imei_hash', null);
+    if (legacyReportsError) throw legacyReportsError;
+
+    activeReports = activeReports.concat((legacyReports || []).filter(matchesIncomingImei));
+    if (activeReports.some((report) => (
+      isReportCurrentlyActive(report) && matchesIncomingImei(report)
+    ))) {
+      return { available: false, reason: 'active_report' };
+    }
+
+    const relatedQuickReports = (quickReports || []).filter((report) => (
+      report.user_id === userId || matchesIncomingImei(report)
+    ));
+    if (relatedQuickReports.some((report) => !isQuickReportCooldownComplete(report))) {
+      return { available: false, reason: 'cooldown' };
+    }
+
+    return { available: true, reason: null };
+  };
+
+  app.post('/api/check-quick-report-availability', verifyJwtToken, async (req, res) => {
+    try {
+      if (!req.user?.id) {
+        return res.status(401).json({ success: false, error: 'Unauthorized' });
+      }
+      const imei = req.body?.imei;
+      if (!isImeiAllowed(imei, req.user?.role)) {
+        return res.status(400).json({ success: false, error: 'invalid_imei' });
+      }
+
+      const availability = await checkQuickReportAvailability(req.user.id, imei);
+      return res.json({ success: true, ...availability });
+    } catch (error) {
+      console.error('Error checking quick report availability:', error);
+      return sendError(res, 500, 'حدث خطأ في التحقق من البلاغ السريع', error, { success: false });
+    }
+  });
 
   app.get('/api/lost-phones', verifyJwtToken, async (req, res) => {
     try {
@@ -109,34 +183,57 @@ export function registerReportRoutes({
       let registeredPhoneForReport = null;
       let normalizedReportedImei = '';
       const isQuickReport = data.report_mode === 'quick';
+      let quickReportToUpgrade = null;
 
-      // لا يسمح بأكثر من بلاغ سريع واحد للمستخدم أو لنفس IMEI.
-      // انتهاء صلاحية البلاغ بعد 48 ساعة لا يعيد فتح إمكانية إنشاء بلاغ سريع آخر.
-      // البلاغ العادي لا يدخل هذا الفحص ويمكن إنشاؤه في أي وقت.
       if (isQuickReport) {
-        const quickReportQuery = supabase
-          .from('phone_reports')
-          .select('id, user_id, imei_hash')
-          .eq('report_mode', 'quick');
-
-        const { data: quickReports, error: quickReportsError } = await quickReportQuery;
-        if (quickReportsError) {
-          console.error('Error checking active quick reports:', quickReportsError);
-          return sendError(res, 500, 'حدث خطأ في التحقق من إخطار الفقد السريع', quickReportsError, { success: false });
+        let availability;
+        try {
+          availability = await checkQuickReportAvailability(req.user.id, data.imei);
+        } catch (availabilityError) {
+          console.error('Error checking quick report availability before submission:', availabilityError);
+          return sendError(res, 500, 'حدث خطأ في التحقق من البلاغات النشطة', availabilityError, { success: false });
         }
 
-        const incomingImeiHash = data.imei ? getImeiHash(data.imei) : null;
-        const duplicateQuickReport = (quickReports || []).some((report) => (
-          report.user_id === req.user.id ||
-          Boolean(incomingImeiHash && report.imei_hash === incomingImeiHash)
-        ));
-
-        if (duplicateQuickReport) {
+        if (!availability.available) {
           return res.status(409).json({
             success: false,
-            error: 'لا يمكن إنشاء إخطار فقد سريع آخر بعد استخدام البلاغ السريع. يمكنك إنشاء إخطار فقد عادي.'
+            reason: availability.reason,
+            error: availability.reason === 'active_report'
+              ? 'يوجد بلاغ نشط لهذا الهاتف، لا يمكن إنشاء بلاغ سريع جديد.'
+              : 'يمكن إنشاء بلاغ سريع جديد بعد مرور 90 يومًا على آخر بلاغ سريع، بشرط عدم وجود بلاغ نشط لهذا الهاتف.'
           });
         }
+      }
+
+      if (!isQuickReport && data.imei) {
+        const { data: quickReports, error: quickReportsError } = await supabase
+          .from('phone_reports')
+          .select('id, user_id, imei, imei_hash, status, report_mode, expiry, report_date, created_at')
+          .eq('user_id', req.user.id)
+          .eq('status', 'active')
+          .eq('report_mode', 'quick')
+          .order('report_date', { ascending: false, nullsFirst: false })
+          .order('id', { ascending: false });
+
+        if (quickReportsError) {
+          console.error('Error checking quick reports for permanent upgrade:', quickReportsError);
+          return sendError(res, 500, 'حدث خطأ في التحقق من البلاغ السريع', quickReportsError, { success: false });
+        }
+
+        const incomingImeiHash = getImeiHash(data.imei);
+        const normalizedIncomingImei = normalizeDigitsOnly(data.imei);
+        quickReportToUpgrade = (quickReports || []).find((report) => {
+          if (!isReportCurrentlyActive(report)) return false;
+          if (incomingImeiHash && report.imei_hash === incomingImeiHash) return true;
+
+          try {
+            const existingImei = decryptField(report.imei) || report.imei || '';
+            return normalizeDigitsOnly(existingImei) === normalizedIncomingImei;
+          } catch (decryptError) {
+            console.warn('Unable to compare quick report IMEI during upgrade:', decryptError?.message || decryptError);
+            return false;
+          }
+        }) || null;
       }
 
       // Diagnostic: log presence/format of image URLs to help debug 400 errors
@@ -323,13 +420,43 @@ console.log("================================");
         delete data.whatsapp_country_code;
       }
 
-      // حفظ البلاغ في قاعدة البيانات
-      const { data: inserted, error } = await supabase
-        .from('phone_reports')
-        .insert([data])
-        .select();
+      // Upgrade an active quick report in place; otherwise create a new report.
+      let savedReports;
+      let error;
+      if (quickReportToUpgrade) {
+        const updateResult = await supabase
+          .from('phone_reports')
+          .update({
+            ...data,
+            report_mode: null,
+            expiry: null,
+            status: 'active'
+          })
+          .eq('id', quickReportToUpgrade.id)
+          .eq('user_id', req.user.id)
+          .eq('status', 'active')
+          .eq('report_mode', 'quick')
+          .select();
+
+        savedReports = updateResult.data;
+        error = updateResult.error;
+        if (!error && (!savedReports || savedReports.length === 0)) {
+          return res.status(409).json({
+            success: false,
+            error: 'انتهت صلاحية البلاغ السريع أو تم تحديثه. أعد إرسال البلاغ الدائم.'
+          });
+        }
+      } else {
+        const insertResult = await supabase
+          .from('phone_reports')
+          .insert([data])
+          .select();
+        savedReports = insertResult.data;
+        error = insertResult.error;
+      }
+
       if (error) {
-        console.error('Error saving report:', error);
+        console.error('Error saving or upgrading report:', error);
         return sendError(res, 500, 'حدث خطأ في الخادم', error, { success: false });
       }
 
@@ -412,7 +539,7 @@ console.log("================================");
         userId: req.user.id,
         action: 'report_lost_phone',
         resourceType: 'phone_report',
-        resourceId: inserted?.[0]?.id,
+        resourceId: savedReports?.[0]?.id,
         oldValues: null,
         newValues: { status: 'active' },
         details: {
@@ -424,7 +551,11 @@ console.log("================================");
         status: 'success'
       });
 
-      res.json({ success: true, data: inserted });
+      res.json({
+        success: true,
+        data: savedReports,
+        upgraded_quick_report: Boolean(quickReportToUpgrade)
+      });
     } catch (err) {
       console.error('Error in /api/report-lost-phone:', err);
       res.status(500).json({ success: false, error: 'Server error' });

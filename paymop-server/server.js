@@ -34,6 +34,7 @@ import { registerQrRoutes } from './routes/qrRoutes.js';
 import { createOrRefreshRecoveryCard } from './utils/qrCardUtils.js';
 import { isImeiAllowed } from './utils/imeiValidator.js';
 import { getPromoQuotaCycle } from './utils/promoQuotaCycle.js';
+import { getExpiredQuickReportIds } from './utils/reportStatus.js';
 // =================================================================
 // 1. الإعدادات الأولية وتحميل متغيرات البيئة (يجب أن تكون في البداية)
 // =================================================================
@@ -8835,6 +8836,72 @@ async function expireTrialPlans() {
 
 expireTrialPlans().catch((e) => console.error('[expireTrialPlans] initial run failed', e));
 setInterval(() => expireTrialPlans().catch((e) => console.error('[expireTrialPlans] run failed', e)), EXPIRE_TRIAL_INTERVAL_MS);
+
+const EXPIRE_QUICK_REPORTS_INTERVAL_MS = 60 * 1000;
+const QUICK_REPORT_EXPIRY_BATCH_SIZE = 500;
+let expiringQuickReports = false;
+
+async function expireQuickReportsOnce() {
+  if (!SUPABASE_URL || !SUPABASE_KEY || expiringQuickReports) return;
+
+  expiringQuickReports = true;
+  try {
+    const reports = [];
+    let offset = 0;
+
+    while (true) {
+      const { data, error } = await supabase
+        .from('phone_reports')
+        .select('id, status, report_mode, expiry, report_date, created_at')
+        .eq('status', 'active')
+        .eq('report_mode', 'quick')
+        .order('report_date', { ascending: true, nullsFirst: true })
+        .order('id', { ascending: true })
+        .range(offset, offset + QUICK_REPORT_EXPIRY_BATCH_SIZE - 1);
+
+      if (error) {
+        console.error('[expireQuickReports] select error:', error);
+        return;
+      }
+
+      const page = data || [];
+      reports.push(...page);
+      if (page.length < QUICK_REPORT_EXPIRY_BATCH_SIZE) break;
+      offset += QUICK_REPORT_EXPIRY_BATCH_SIZE;
+    }
+
+    const expiredIds = getExpiredQuickReportIds(reports);
+    for (let index = 0; index < expiredIds.length; index += 100) {
+      const batch = expiredIds.slice(index, index + 100);
+      const { data, error } = await supabase
+        .from('phone_reports')
+        .update({ status: 'rejected' })
+        .eq('status', 'active')
+        .eq('report_mode', 'quick')
+        .in('id', batch)
+        .select('id');
+
+      if (error) {
+        console.error('[expireQuickReports] update error:', error);
+        continue;
+      }
+
+      if (data?.length) {
+        console.log(`[expireQuickReports] marked ${data.length} quick report(s) as rejected.`);
+      }
+    }
+  } catch (error) {
+    console.error('[expireQuickReports] unexpected error:', error);
+  } finally {
+    expiringQuickReports = false;
+  }
+}
+
+expireQuickReportsOnce().catch((error) => console.error('[expireQuickReports] initial run failed:', error));
+setInterval(
+  () => expireQuickReportsOnce().catch((error) => console.error('[expireQuickReports] run failed:', error)),
+  EXPIRE_QUICK_REPORTS_INTERVAL_MS
+);
 
 const PORT = process.env.PORT || 3000;
 
