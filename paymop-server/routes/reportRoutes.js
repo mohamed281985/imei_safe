@@ -812,7 +812,6 @@ console.log("================================");
       // --- ⭐ قراءة خطة المالك لتقرير أي قنوات يجب استخدامها ---
       let notifyPush = false;
       let notifyEmail = false;
-      let notifyInApp = false;
 
       try {
         // حاول تحديد owner user id
@@ -851,7 +850,7 @@ console.log("================================");
           try {
             const { data: prow, error: pErr } = await supabase
               .from('plans')
-              .select('notify_in_app, notify_email, notify_push')
+              .select('notify_email, notify_push')
               .eq('type', ownerRole)
               .maybeSingle();
             if (!pErr && prow) planRow = prow;
@@ -862,20 +861,17 @@ console.log("================================");
 
         // قرارات الإرسال: إن وُجدت خطة، استخدم أعلامها، وإلا احتفظ بالسلوك الافتراضي القديم
         if (planRow) {
-          notifyInApp = !!planRow.notify_in_app;
           notifyEmail = !!planRow.notify_email;
           notifyPush = !!planRow.notify_push;
         } else {
           // default: إرسال القنوات المتاحة كما في السلوك السابق
           notifyPush = !!ownerFcmToken;
           notifyEmail = !!decryptedOwnerEmail;
-          notifyInApp = true;
         }
       } catch (planErr) {
         console.error('Plan decision error, falling back to defaults:', planErr);
         notifyPush = !!ownerFcmToken;
         notifyEmail = !!decryptedOwnerEmail;
-        notifyInApp = true;
       }
 
       // تنفيذ الإرسال طبقاً لقرارات الخطة
@@ -923,111 +919,90 @@ console.log("================================");
         console.log('Skipping email notification due to plan or missing email.');
       }
 
-      // إنشاء سجل الإشعار داخل التطبيق إذا سمحت الخطة
-      if (notifyInApp) {
+      // Always persist the found-phone event; the plan only controls push and email delivery.
+      const notificationEmail = (decryptedOwnerEmail || '').trim().toLowerCase() || null;
+      let resolvedOwnerUserId = foundReport.user_id || null;
+      if (!resolvedOwnerUserId && notificationEmail) {
         try {
-          const notificationEmail = (decryptedOwnerEmail || '').trim().toLowerCase() || null;
-          let resolvedOwnerUserId = foundReport.user_id || null;
-          if (!resolvedOwnerUserId && notificationEmail) {
-            try {
-              const { data: urow, error: uerr } = await supabase
-                .from('users')
-                .select('id')
-                .ilike('email', notificationEmail)
-                .maybeSingle();
-              if (!uerr && urow && urow.id) resolvedOwnerUserId = urow.id;
-            } catch (uErr2) {
-              console.error('Error resolving owner user id for notification insert:', uErr2);
-            }
-          }
-
-          const notifPayload = {
-            title: title + (decryptedImei ? ` (IMEI: ${decryptedImei})` : ''),
-            body: body,
-            email: notificationEmail,
-            user_id: resolvedOwnerUserId,
-            imei: decryptedImei || (foundReport.imei || null),
-            notification_type: 'phone_found',
-            is_read: false,
-            created_at: new Date().toISOString(),
-            metadata: { finder_phone: decryptedFinderPhone || null }
-          };
-
-          try {
-            const { data: notifData, error: notifError } = await supabase
-              .from('notifications')
-              .insert(notifPayload)
-              .select()
-              .single();
-            if (notifError) {
-              console.error('Failed to insert notification record (per plan):', notifError);
-            } else {
-              console.log('Notification record created (server-side, per plan):', notifData && notifData.id ? notifData.id : '<no-id>');
-
-              // ----------------------
-              // Update users_plans counters
-              // ----------------------
-              try {
-                const ownerIdForUsage = resolvedOwnerUserId;
-                if (!ownerIdForUsage) {
-                  console.log('Skipping users_plans update: owner user id not resolved');
-                } else {
-                  console.log('Updating users_plans notify counters for owner:', ownerIdForUsage, { notifyInApp, notifyEmail, notifyPush });
-                  const { data: usageRow, error: usageErr } = await supabase
-                    .from('users_plans')
-                    .select('used_notify_in_app, used_notify_email, used_notify_push')
-                    .eq('id', ownerIdForUsage)
-                    .maybeSingle();
-
-                  if (usageErr) {
-                    console.error('Error fetching users_plans row:', usageErr);
-                  }
-
-                  if (!usageRow) {
-                    // no existing row -> insert initial counters (use upsert to be safe)
-                    const insertObj = {
-                      id: ownerIdForUsage,
-                      used_notify_in_app: notifyInApp ? 1 : 0,
-                      used_notify_email: notifyEmail ? 1 : 0,
-                      used_notify_push: notifyPush ? 1 : 0
-                    };
-                    const { data: upsertData, error: insertUsageErr } = await supabase.from('users_plans').upsert(insertObj, { onConflict: ['id'] }).select().maybeSingle();
-                    if (insertUsageErr) console.error('Failed to upsert users_plans notify counters:', insertUsageErr);
-                    else console.log('Inserted users_plans notify counters for owner:', upsertData);
-                  } else {
-                    // existing row -> compute increments and update
-                    // استخدم Number() لضمان الجمع الرقمي وليس دمج النصوص (0+1=1 وليس 01)
-                    const updates = {};
-                    if (notifyInApp) updates.used_notify_in_app = Number(usageRow.used_notify_in_app || 0) + 1;
-                    if (notifyEmail) updates.used_notify_email = Number(usageRow.used_notify_email || 0) + 1;
-                    if (notifyPush) updates.used_notify_push = Number(usageRow.used_notify_push || 0) + 1;
-
-                    if (Object.keys(updates).length > 0) {
-                      const { data: updatedData, error: updErr } = await supabase
-                        .from('users_plans')
-                        .update(updates)
-                        .eq('id', ownerIdForUsage)
-                        .select()
-                        .maybeSingle();
-                      if (updErr) console.error('Failed to update users_plans notify counters:', updErr);
-                      else console.log('Updated users_plans notify counters for owner:', updatedData);
-                    } else {
-                      console.log('No notify counters to update for owner');
-                    }
-                  }
-                }
-              } catch (usageUpdateEx) {
-                console.error('Exception while updating users_plans notify counters:', usageUpdateEx);
-              }
-            }
-          } catch (insertErr) {
-            console.error('Exception inserting notification record (per plan):', insertErr);
-          }
-        } catch (e) {
-          console.error('Notification creation (server-side, per plan) failed:', e);
+          const { data: urow, error: uerr } = await supabase
+            .from('users')
+            .select('id')
+            .ilike('email', notificationEmail)
+            .maybeSingle();
+          if (!uerr && urow && urow.id) resolvedOwnerUserId = urow.id;
+        } catch (uErr2) {
+          console.error('Error resolving owner user id for notification insert:', uErr2);
         }
-      } else {
-        console.log('Skipping in-app notification creation due to plan.');
+      }
+
+      const notifPayload = {
+        title: title + (decryptedImei ? ` (IMEI: ${decryptedImei})` : ''),
+        body,
+        email: notificationEmail,
+        user_id: resolvedOwnerUserId,
+        imei: decryptedImei || (foundReport.imei || null),
+        type: 'phone_found',
+        notification_type: 'phone_found',
+        is_read: false,
+        created_at: new Date().toISOString(),
+        metadata: { finder_phone: decryptedFinderPhone || null }
+      };
+
+      const { data: notifData, error: notifError } = await supabase
+        .from('notifications')
+        .insert(notifPayload)
+        .select()
+        .single();
+      if (notifError) {
+        console.error('Failed to insert phone-found notification:', notifError);
+        throw notifError;
+      }
+      console.log('Phone-found notification record created:', notifData?.id || '<no-id>');
+
+      try {
+        const ownerIdForUsage = resolvedOwnerUserId;
+        if (!ownerIdForUsage) {
+          console.log('Skipping users_plans update: owner user id not resolved');
+        } else {
+          console.log('Updating users_plans notify counters for owner:', ownerIdForUsage, { notifyEmail, notifyPush });
+          const { data: usageRow, error: usageErr } = await supabase
+            .from('users_plans')
+            .select('used_notify_in_app, used_notify_email, used_notify_push')
+            .eq('id', ownerIdForUsage)
+            .maybeSingle();
+
+          if (usageErr) {
+            console.error('Error fetching users_plans row:', usageErr);
+          }
+
+          if (!usageRow) {
+            const insertObj = {
+              id: ownerIdForUsage,
+              used_notify_in_app: 1,
+              used_notify_email: notifyEmail ? 1 : 0,
+              used_notify_push: notifyPush ? 1 : 0
+            };
+            const { data: upsertData, error: insertUsageErr } = await supabase.from('users_plans').upsert(insertObj, { onConflict: ['id'] }).select().maybeSingle();
+            if (insertUsageErr) console.error('Failed to upsert users_plans notify counters:', insertUsageErr);
+            else console.log('Inserted users_plans notify counters for owner:', upsertData);
+          } else {
+            const updates = {
+              used_notify_in_app: Number(usageRow.used_notify_in_app || 0) + 1
+            };
+            if (notifyEmail) updates.used_notify_email = Number(usageRow.used_notify_email || 0) + 1;
+            if (notifyPush) updates.used_notify_push = Number(usageRow.used_notify_push || 0) + 1;
+            const { data: updatedData, error: updErr } = await supabase
+              .from('users_plans')
+              .update(updates)
+              .eq('id', ownerIdForUsage)
+              .select()
+              .maybeSingle();
+            if (updErr) console.error('Failed to update users_plans notify counters:', updErr);
+            else console.log('Updated users_plans notify counters for owner:', updatedData);
+          }
+        }
+      } catch (usageUpdateEx) {
+        console.error('Exception while updating users_plans notify counters:', usageUpdateEx);
       }
 
       // --- ⭐ بدء فترة التهدئة بعد الإرسال الناجح ---

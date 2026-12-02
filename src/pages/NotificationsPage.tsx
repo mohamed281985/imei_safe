@@ -6,6 +6,7 @@ import AppNavbar from '../components/AppNavbar';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { supabase } from '../lib/supabase';
+import { getUserNotifications, markAllNotificationsAsRead } from '../lib/notificationService';
 import { useToast } from '@/hooks/use-toast';
 import { renderNotificationBody } from '../lib/notificationDisplay';
 
@@ -39,22 +40,15 @@ const NotificationsPage: React.FC = () => {
     if (!user?.id) return;
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', user.id)
-        .or('is_deleted.is.null,is_deleted.neq.deleted')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setNotifications((data || []) as NotificationRecord[]);
+      const data = await getUserNotifications(user.id, user.email || '');
+      setNotifications(data as NotificationRecord[]);
     } catch (error) {
       console.error('Error loading notifications:', error);
       toast({ title: t('error'), description: t('notifications_load_failed'), variant: 'destructive' });
     } finally {
       setLoading(false);
     }
-  }, [t, toast, user?.id]);
+  }, [t, toast, user?.email, user?.id]);
 
   useEffect(() => {
     fetchNotifications();
@@ -145,12 +139,7 @@ const NotificationsPage: React.FC = () => {
     if (!user?.id || unreadCount === 0) return;
     setMarkingAll(true);
     try {
-      const { error } = await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('user_id', user.id)
-        .eq('is_read', false);
-      if (error) throw error;
+      await markAllNotificationsAsRead(user.id, user.email || '');
       setNotifications((current) => current.map((item) => ({ ...item, is_read: true })));
       refreshNotifications();
     } catch (error) {

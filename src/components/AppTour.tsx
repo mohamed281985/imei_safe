@@ -78,6 +78,7 @@ const AppTour: React.FC<AppTourProps> = ({ userId, ready, blocked = false, onTar
         if (popoverRef.current) {
           popoverRef.current.scrollTop = 0;
           popoverRef.current.style.maxHeight = '';
+          popoverRef.current.style.overflowY = 'auto';
         }
         return;
       }
@@ -123,7 +124,7 @@ const AppTour: React.FC<AppTourProps> = ({ userId, ready, blocked = false, onTar
         );
         if (popover) {
           popover.style.maxHeight = `${popoverHeight}px`;
-          popover.style.overflowY = 'hidden';
+          popover.style.overflowY = 'auto';
         }
         setPopoverPosition({ top, left });
       });
@@ -276,10 +277,10 @@ const AppTour: React.FC<AppTourProps> = ({ userId, ready, blocked = false, onTar
         <div className="mb-4 flex items-center justify-between gap-4 max-[600px]:mb-2.5 max-[600px]:gap-2">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-[#F79432]" />
-            <span className="text-xs font-bold tracking-normal text-[#53677d] max-[600px]:text-[10px]">{t('app_tour_label')}</span>
+            <span className="text-base font-bold tracking-normal text-[#53677d] max-[600px]:text-sm">{t('app_tour_label')}</span>
           </div>
           {progress !== null && (
-            <span className="rounded-full bg-[#eaf7fc] px-3 py-1 text-xs font-bold text-[#176b91] max-[600px]:px-2 max-[600px]:py-0.5 max-[600px]:text-[10px]">
+            <span className="rounded-full bg-[#eaf7fc] px-3 py-1 text-base font-bold text-[#176b91] max-[600px]:px-2 max-[600px]:py-0.5 max-[600px]:text-sm">
               {t('app_tour_progress', { current: progress, total: functionalStepCount })}
             </span>
           )}
@@ -299,10 +300,10 @@ const AppTour: React.FC<AppTourProps> = ({ userId, ready, blocked = false, onTar
           </div>
         )}
 
-        <h2 id="app-tour-title" className="text-xl font-extrabold leading-8 text-[#172B55] max-[600px]:text-base max-[600px]:leading-6 sm:text-2xl">
+        <h2 id="app-tour-title" className="text-3xl font-extrabold leading-9 text-[#172B55] max-[600px]:text-xl max-[600px]:leading-7 sm:text-4xl sm:leading-10">
           {t(currentStep.titleKey)}
         </h2>
-        <p className="mt-2 text-sm leading-7 text-slate-600 max-[600px]:mt-1 max-[600px]:text-xs max-[600px]:leading-5 sm:text-base">
+        <p className="mt-2 text-lg leading-8 text-slate-600 max-[600px]:mt-1 max-[600px]:text-base max-[600px]:leading-7 sm:text-xl">
           {t(currentStep.descriptionKey)}
         </p>
 
@@ -311,7 +312,7 @@ const AppTour: React.FC<AppTourProps> = ({ userId, ready, blocked = false, onTar
             <button
               type="button"
               onClick={goPrevious}
-              className="inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-[#172B55] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36BCEB] max-[600px]:h-9 max-[600px]:px-2 max-[600px]:text-xs"
+              className="inline-flex h-10 items-center gap-2 rounded-lg px-3 text-lg font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-[#172B55] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36BCEB] max-[600px]:h-9 max-[600px]:px-2 max-[600px]:text-base"
             >
               {isRtl ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
               {t('app_tour_previous')}
@@ -320,7 +321,7 @@ const AppTour: React.FC<AppTourProps> = ({ userId, ready, blocked = false, onTar
             <button
               type="button"
               onClick={() => void finishTour()}
-              className="h-10 rounded-lg px-3 text-sm font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-[#172B55] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36BCEB] max-[600px]:h-9 max-[600px]:px-2 max-[600px]:text-xs"
+              className="h-10 rounded-lg px-3 text-lg font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-[#172B55] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36BCEB] max-[600px]:h-9 max-[600px]:px-2 max-[600px]:text-base"
             >
               {t('app_tour_skip')}
             </button>
@@ -330,7 +331,7 @@ const AppTour: React.FC<AppTourProps> = ({ userId, ready, blocked = false, onTar
             type="button"
             data-tour-action
             onClick={goNext}
-            className="inline-flex h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#172B55] px-5 text-sm font-bold text-white shadow-sm transition hover:bg-[#213d73] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36BCEB] focus-visible:ring-offset-2 max-[600px]:h-9 max-[600px]:min-w-24 max-[600px]:px-3 max-[600px]:text-xs"
+            className="inline-flex h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#172B55] px-5 text-lg font-bold text-white shadow-sm transition hover:bg-[#213d73] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36BCEB] focus-visible:ring-offset-2 max-[600px]:h-9 max-[600px]:min-w-24 max-[600px]:px-3 max-[600px]:text-base"
           >
             {t(stepIndex === APP_TOUR_STEPS.length - 1 ? 'app_tour_finish' : isWelcome ? 'app_tour_start' : 'app_tour_next')}
             {isRtl ? <ArrowLeft className="size-4" /> : <ArrowRight className="size-4" />}

@@ -6,10 +6,10 @@ import { Badge } from '@/components/ui/badge';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useNavigate } from 'react-router-dom';
-import { markNotificationAsRead, markAllNotificationsAsRead } from '../lib/notificationService';
+import { getUserNotifications, markAllNotificationsAsRead } from '../lib/notificationService';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
-import { decryptIMEI, encryptIMEI } from '@/lib/imeiCrypto';
+import { decryptIMEI } from '@/lib/imeiCrypto';
 import { renderNotificationBody } from '@/lib/notificationDisplay';
 
 interface Notification {
@@ -19,6 +19,7 @@ interface Notification {
   created_at: string;
   is_read: boolean;
   notification_type?: string;
+  type?: string;
   imei?: string;
   metadata?: {
     imei?: string;
@@ -41,27 +42,9 @@ const NotificationBell: React.FC = () => {
 
     setLoading(true);
     try {
-      const encryptedEmail = encryptIMEI(user.email || '');
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('email', encryptedEmail)
-        .eq('is_read', false)
-        .or('is_deleted.is.null,is_deleted.neq.deleted')
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        console.error('خطأ في جلب الإشعارات:', error);
-        toast({
-          title: 'خطأ',
-          description: 'فشل في جلب الإشعارات',
-          variant: 'destructive',
-        });
-      } else {
-        const notificationsData = data || [];
-        setNotifications(notificationsData);
-        setUnreadCount(notificationsData.length);
-      }
+      const notificationsData = await getUserNotifications(user.id, user.email || '', true);
+      setNotifications(notificationsData as Notification[]);
+      setUnreadCount(notificationsData.length);
     } catch (err) {
       console.error('خطأ:', err);
       toast({
@@ -97,7 +80,7 @@ const NotificationBell: React.FC = () => {
         return value;
       };
 
-      if (notification.notification_type === 'phone_found') {
+      if ((notification.notification_type || notification.type) === 'phone_found') {
         const imei = decodeImei(notification.imei || (notification.metadata && notification.metadata.imei));
         if (imei) {
           navigate(`/phone-found?imei=${encodeURIComponent(imei)}`);
@@ -114,7 +97,7 @@ const NotificationBell: React.FC = () => {
     if (!user) return;
 
     try {
-      await markAllNotificationsAsRead(user.email);
+      await markAllNotificationsAsRead(user.id, user.email || '');
       fetchNotifications();
       refreshNotifications();
     } catch (err) {
@@ -271,7 +254,7 @@ const NotificationBell: React.FC = () => {
                       )}>
                         {notification.title}
                       </h4>
-                      <p className="text-sm text-gray-700 leading-relaxed">{renderNotificationBody(notification.body, notification.notification_type)}</p>
+                      <p className="text-sm text-gray-700 leading-relaxed">{renderNotificationBody(notification.body, notification.notification_type || notification.type)}</p>
                       <div className="flex items-center mt-3 text-xs text-gray-500">
                         <Clock className="h-3 w-3 ml-1" />
                         <span>{new Date(notification.created_at).toLocaleDateString('ar-SA')}</span>

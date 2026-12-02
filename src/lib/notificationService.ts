@@ -12,6 +12,42 @@ export interface NotificationPayload {
   created_at?: string;
 }
 
+export const getUserNotifications = async (
+  userId: string,
+  email: string,
+  unreadOnly = false
+) => {
+  const normalizedEmail = email.trim().toLowerCase();
+  let userQuery = supabase
+    .from('notifications')
+    .select('*')
+    .eq('user_id', userId)
+    .or('is_deleted.is.null,is_deleted.neq.deleted');
+  let legacyEmailQuery = supabase
+    .from('notifications')
+    .select('*')
+    .is('user_id', null)
+    .ilike('email', normalizedEmail)
+    .or('is_deleted.is.null,is_deleted.neq.deleted');
+
+  if (unreadOnly) {
+    userQuery = userQuery.eq('is_read', false);
+    legacyEmailQuery = legacyEmailQuery.eq('is_read', false);
+  }
+
+  const [userResult, legacyEmailResult] = await Promise.all([
+    userQuery.order('created_at', { ascending: false }),
+    legacyEmailQuery.order('created_at', { ascending: false })
+  ]);
+
+  if (userResult.error) throw userResult.error;
+  if (legacyEmailResult.error) throw legacyEmailResult.error;
+
+  return [...(userResult.data || []), ...(legacyEmailResult.data || [])].sort(
+    (left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()
+  );
+};
+
 /**
  * إنشاء إشعار جديد في جدول notifications
  * @param payload بيانات الإشعار
@@ -76,28 +112,33 @@ export const createNotification = async (payload: NotificationPayload) => {
 
 /**
  * جلب عدد الإشعارات غير المقروءة للمستخدم
- * @param email البريد الإلكتروني للمستخدم
+ * @param userId معرف المستخدم
+ * @param email البريد الإلكتروني للمستخدم لدعم السجلات القديمة
  * @returns Promise مع عدد الإشعارات غير المقروءة
  */
-export const getUnreadNotificationCount = async (email: string) => {
+export const getUnreadNotificationCount = async (userId: string, email: string) => {
   try {
-    console.log('Getting unread count for email:', email);
     const normalizedEmail = email.trim().toLowerCase();
-    const { count, error } = await supabase
-      .from('notifications')
-      .select('*', { count: 'exact', head: true })
-      .ilike('email', normalizedEmail)
-      .eq('is_read', false)
-      .or('is_deleted.is.null,is_deleted.neq.deleted');
+    const [userResult, legacyEmailResult] = await Promise.all([
+      supabase
+        .from('notifications')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .eq('is_read', false)
+        .or('is_deleted.is.null,is_deleted.neq.deleted'),
+      supabase
+        .from('notifications')
+        .select('id', { count: 'exact', head: true })
+        .is('user_id', null)
+        .ilike('email', normalizedEmail)
+        .eq('is_read', false)
+        .or('is_deleted.is.null,is_deleted.neq.deleted')
+    ]);
 
-    console.log('Unread count result:', count);
+    if (userResult.error) throw userResult.error;
+    if (legacyEmailResult.error) throw legacyEmailResult.error;
 
-    if (error) {
-      console.error('Error getting unread notification count:', error);
-      throw error;
-    }
-
-    return count || 0;
+    return (userResult.count || 0) + (legacyEmailResult.count || 0);
   } catch (error) {
     console.error('Error in getUnreadNotificationCount:', error);
     throw error;
@@ -168,28 +209,33 @@ export const markNotificationAsRead = async (notificationId: string) => {
 
 /**
  * تحديث جميع الإشعارات إلى مقروءة
- * @param email البريد الإلكتروني للمستخدم
+ * @param userId معرف المستخدم
+ * @param email البريد الإلكتروني للمستخدم لدعم السجلات القديمة
  * @returns Promise مع عدد الإشعارات التي تم تحديثها
  */
-export const markAllNotificationsAsRead = async (email: string) => {
+export const markAllNotificationsAsRead = async (userId: string, email: string) => {
   try {
-    console.log('Marking all notifications as read for email:', email);
     const normalizedEmail = email.trim().toLowerCase();
-    const { data, error } = await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .ilike('email', normalizedEmail)
-      .eq('is_read', false)
-      .select();
+    const [userResult, legacyEmailResult] = await Promise.all([
+      supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('user_id', userId)
+        .eq('is_read', false)
+        .select(),
+      supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .is('user_id', null)
+        .ilike('email', normalizedEmail)
+        .eq('is_read', false)
+        .select()
+    ]);
 
-    console.log('Marked as read notifications:', data);
+    if (userResult.error) throw userResult.error;
+    if (legacyEmailResult.error) throw legacyEmailResult.error;
 
-    if (error) {
-      console.error('Error marking all notifications as read:', error);
-      throw error;
-    }
-
-    return data;
+    return [...(userResult.data || []), ...(legacyEmailResult.data || [])];
   } catch (error) {
     console.error('Error in markAllNotificationsAsRead:', error);
     throw error;

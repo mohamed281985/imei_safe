@@ -74,7 +74,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshNotifications = useCallback(async () => {
     if (user) {
       try {
-        const count = await getUnreadNotificationCount(user.email);
+        const count = await getUnreadNotificationCount(user.id, user.email);
         setUnreadNotificationsCount(count);
       } catch (error) {
         console.error('Error refreshing notifications:', error);

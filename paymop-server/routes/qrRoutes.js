@@ -373,16 +373,14 @@ app.get('/api/found/:token', async (req, res) => {
         : 'تم مسح بطاقة استرداد هاتفك المفقود. يبدو أن شخصًا عثر على هاتفك.';
       const title = language === 'en' ? 'Your Phone Was Found' : 'تم العثور على هاتفك';
 
-      let notifyInApp = true;
       let notifyPush = Boolean(owner.fcm_token);
       try {
         const { data: plan } = await supabase
           .from('plans')
-          .select('notify_in_app, notify_push')
+          .select('notify_push')
           .eq('type', owner.role)
           .maybeSingle();
         if (plan) {
-          notifyInApp = plan.notify_in_app !== false;
           notifyPush = plan.notify_push === true && Boolean(owner.fcm_token);
         }
       } catch (planError) {
@@ -390,21 +388,24 @@ app.get('/api/found/:token', async (req, res) => {
       }
 
       if (notifyPush && owner.fcm_token) {
-        await sendFCMNotificationV1({ token: owner.fcm_token, title, body: message });
+        try {
+          await sendFCMNotificationV1({ token: owner.fcm_token, title, body: message });
+        } catch (pushError) {
+          console.error('/api/found/:qrToken/notify-owner push notification failed:', pushError);
+        }
       }
 
-      if (notifyInApp) {
-        const { error: notificationError } = await supabase.from('notifications').insert({
-          user_id: owner.id,
-          title,
-          body: message,
-          type: 'phone_found',
-          is_read: false,
-          created_at: new Date().toISOString(),
-          metadata: { source: 'qr_scan', registered_phone_id: phone.id }
-        });
-        if (notificationError) throw notificationError;
-      }
+      const { error: notificationError } = await supabase.from('notifications').insert({
+        user_id: owner.id,
+        title,
+        body: message,
+        type: 'phone_found',
+        notification_type: 'phone_found',
+        is_read: false,
+        created_at: new Date().toISOString(),
+        metadata: { source: 'qr_scan', registered_phone_id: phone.id }
+      });
+      if (notificationError) throw notificationError;
 
       await logAudit({
         userId: null,

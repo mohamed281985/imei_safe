@@ -6,6 +6,7 @@ import { Search } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
+import { getUserNotifications, markAllNotificationsAsRead } from '../lib/notificationService';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +21,7 @@ interface Notification {
   created_at: string;
   is_read: boolean;
   notification_type?: string;
+  type?: string;
   imei?: string;
   metadata?: {
     imei?: string;
@@ -112,21 +114,13 @@ const BottomNavbar: React.FC<BottomNavbarProps> = ({ isVisible = true, renderInP
     if (!user) return;
     setLoading(true);
     try {
-      let query = supabase
-        .from('notifications')
-        .select('*', { count: 'exact' })
-        .eq('user_id', user.id); // <--- التغيير: استخدام user.id
-
-      if (!showAllNotifications) {
-        query = query.eq('is_read', false);
-      }
-      const { data, error, count } = await query.order('created_at', { ascending: false });
-
-      if (error) throw error;
-
-      const notificationsData = data || [];
-      setNotifications(notificationsData);
-      setUnreadCount(count || 0);
+      const notificationsData = await getUserNotifications(
+        user.id,
+        user.email || '',
+        !showAllNotifications
+      );
+      setNotifications(notificationsData as Notification[]);
+      setUnreadCount(notificationsData.filter((notification) => !notification.is_read).length);
     } catch (err) {
       console.error('Error fetching notifications:', err);
     } finally {
@@ -148,7 +142,7 @@ const BottomNavbar: React.FC<BottomNavbarProps> = ({ isVisible = true, renderInP
         refreshNotifications();
       }
 
-      if (notification.notification_type === 'phone_found') {
+      if ((notification.notification_type || notification.type) === 'phone_found') {
         const imei = notification.imei || (notification.metadata && notification.metadata.imei);
         if (imei) {
           navigate(`/phone-found?imei=${encodeURIComponent(imei)}`);
@@ -164,11 +158,7 @@ const BottomNavbar: React.FC<BottomNavbarProps> = ({ isVisible = true, renderInP
   const markAllAsRead = async () => {
     if (!user || unreadCount === 0) return;
     try {
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('user_id', user.id) // <--- التغيير: استخدام user.id
-        .eq('is_read', false);
+      await markAllNotificationsAsRead(user.id, user.email || '');
       fetchNotifications();
       refreshNotifications();
     } catch (err) {
@@ -338,7 +328,7 @@ const BottomNavbar: React.FC<BottomNavbarProps> = ({ isVisible = true, renderInP
                         <h4 className={cn("font-semibold mb-1", !notification.is_read ? "text-orange-400" : "text-orange-300")}>
                           {notification.title}
                         </h4>
-                        <p className="text-sm text-white font-medium leading-relaxed drop-shadow-md">{renderNotificationBody(notification.body, notification.notification_type)}</p>
+                        <p className="text-sm text-white font-medium leading-relaxed drop-shadow-md">{renderNotificationBody(notification.body, notification.notification_type || notification.type)}</p>
                         <div className="flex items-center mt-2 text-xs text-gray-500">
                           <Clock className="w-3 h-3 ml-1" />
                           <span>{new Date(notification.created_at).toLocaleString()}</span>
