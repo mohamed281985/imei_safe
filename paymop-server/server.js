@@ -34,7 +34,6 @@ import { registerQrRoutes } from './routes/qrRoutes.js';
 import { createOrRefreshRecoveryCard } from './utils/qrCardUtils.js';
 import { isImeiAllowed } from './utils/imeiValidator.js';
 import { getPromoQuotaCycle } from './utils/promoQuotaCycle.js';
-import { getExpiredQuickReportIds } from './utils/reportStatus.js';
 // =================================================================
 // 1. الإعدادات الأولية وتحميل متغيرات البيئة (يجب أن تكون في البداية)
 // =================================================================
@@ -8889,71 +8888,157 @@ async function expireTrialPlans() {
 expireTrialPlans().catch((e) => console.error('[expireTrialPlans] initial run failed', e));
 setInterval(() => expireTrialPlans().catch((e) => console.error('[expireTrialPlans] run failed', e)), EXPIRE_TRIAL_INTERVAL_MS);
 
-const EXPIRE_QUICK_REPORTS_INTERVAL_MS = 60 * 1000;
-const QUICK_REPORT_EXPIRY_BATCH_SIZE = 500;
-let expiringQuickReports = false;
+app.post('/api/internal/quick-report-expiry-notifications', async (req, res) => {
+  const expectedSecret = process.env.QUICK_REPORT_EXPIRY_WEBHOOK_SECRET;
+  const receivedSecret = req.get('x-quick-report-expiry-secret') || '';
 
-async function expireQuickReportsOnce() {
-  if (!SUPABASE_URL || !SUPABASE_KEY || expiringQuickReports) return;
+  if (!expectedSecret) {
+    console.error('[quickReportExpiryPush] webhook secret is not configured.');
+    return res.status(503).json({ success: false, error: 'webhook_not_configured' });
+  }
 
-  expiringQuickReports = true;
+  const expectedSecretBuffer = Buffer.from(expectedSecret, 'utf8');
+  const receivedSecretBuffer = Buffer.from(receivedSecret, 'utf8');
+  if (
+    expectedSecretBuffer.length !== receivedSecretBuffer.length ||
+    !crypto.timingSafeEqual(expectedSecretBuffer, receivedSecretBuffer)
+  ) {
+    return res.status(401).json({ success: false, error: 'unauthorized' });
+  }
+
+  const notificationIds = req.body?.notification_ids;
+  if (!Array.isArray(notificationIds) || notificationIds.length > 100) {
+    return res.status(400).json({ success: false, error: 'invalid_notification_ids' });
+  }
+
+  const ids = [...new Set(notificationIds.filter((id) => typeof id === 'string' && id.length <= 100))];
+  if (ids.length === 0) return res.json({ success: true, sent: 0, skipped: 0, failed: 0 });
+
   try {
-    const reports = [];
-    let offset = 0;
+    const { data: notifications, error: notificationsError } = await supabase
+      .from('notifications')
+      .select('id, user_id, title, body, metadata')
+      .eq('notification_type', 'quick_report_expired')
+      .in('id', ids);
 
-    while (true) {
-      const { data, error } = await supabase
-        .from('phone_reports')
-        .select('id, status, report_mode, expiry, report_date, created_at')
-        .eq('status', 'active')
-        .eq('report_mode', 'quick')
-        .order('report_date', { ascending: true, nullsFirst: true })
-        .order('id', { ascending: true })
-        .range(offset, offset + QUICK_REPORT_EXPIRY_BATCH_SIZE - 1);
+    if (notificationsError) throw notificationsError;
 
-      if (error) {
-        console.error('[expireQuickReports] select error:', error);
-        return;
+    const pendingNotifications = (notifications || []).map((notification) => {
+      let metadata = notification.metadata;
+      if (typeof metadata === 'string') {
+        try {
+          metadata = JSON.parse(metadata);
+        } catch (error) {
+          throw new Error(`Invalid notification metadata for ${notification.id}: ${error.message}`);
+        }
       }
 
-      const page = data || [];
-      reports.push(...page);
-      if (page.length < QUICK_REPORT_EXPIRY_BATCH_SIZE) break;
-      offset += QUICK_REPORT_EXPIRY_BATCH_SIZE;
+      return {
+        ...notification,
+        metadata: metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {},
+      };
+    }).filter((notification) => (
+      notification.metadata.source === 'quick_report_expiry' &&
+      notification.metadata.push_sent !== true
+    ));
+    const userIds = [...new Set(pendingNotifications.map((notification) => notification.user_id).filter(Boolean))];
+    let usersById = new Map();
+
+    if (userIds.length > 0) {
+      const { data: users, error: usersError } = await supabase
+        .from('users')
+        .select('id, fcm_token')
+        .in('id', userIds);
+
+      if (usersError) throw usersError;
+      usersById = new Map((users || []).map((user) => [String(user.id), user]));
     }
 
-    const expiredIds = getExpiredQuickReportIds(reports);
-    for (let index = 0; index < expiredIds.length; index += 100) {
-      const batch = expiredIds.slice(index, index + 100);
-      const { data, error } = await supabase
-        .from('phone_reports')
-        .update({ status: 'rejected' })
-        .eq('status', 'active')
-        .eq('report_mode', 'quick')
-        .in('id', batch)
-        .select('id');
+    let sent = 0;
+    let skipped = 0;
+    let failed = 0;
 
-      if (error) {
-        console.error('[expireQuickReports] update error:', error);
+    for (const notification of pendingNotifications) {
+      const metadata = notification.metadata || {};
+      const previousAttempts = Number(metadata.push_attempts) || 0;
+      const nextAttempts = previousAttempts + 1;
+      const user = usersById.get(String(notification.user_id));
+
+      if (!user?.fcm_token) {
+        const { error: updateError } = await supabase
+          .from('notifications')
+          .update({
+            metadata: JSON.stringify({
+              ...metadata,
+              push_attempts: nextAttempts,
+              push_sent: true,
+              push_skipped: 'no_fcm_token',
+            }),
+          })
+          .eq('id', notification.id);
+
+        if (updateError) {
+          console.error('[quickReportExpiryPush] could not mark notification without token:', updateError);
+          failed += 1;
+        } else {
+          skipped += 1;
+        }
         continue;
       }
 
-      if (data?.length) {
-        console.log(`[expireQuickReports] marked ${data.length} quick report(s) as rejected.`);
+      try {
+        await sendFCMNotificationV1({
+          token: user.fcm_token,
+          title: notification.title,
+          body: notification.body,
+          data: {
+            type: 'quick_report_expired',
+            notification_id: String(notification.id),
+            report_id: String(metadata.report_id || ''),
+          },
+        });
+
+        const { error: updateError } = await supabase
+          .from('notifications')
+          .update({
+            metadata: JSON.stringify({
+              ...metadata,
+              push_attempts: nextAttempts,
+              push_sent: true,
+              push_sent_at: new Date().toISOString(),
+              last_push_error: null,
+            }),
+          })
+          .eq('id', notification.id);
+
+        if (updateError) throw updateError;
+        sent += 1;
+      } catch (pushError) {
+        const errorMessage = String(pushError?.message || pushError).slice(0, 500);
+        const { error: updateError } = await supabase
+          .from('notifications')
+          .update({
+            metadata: JSON.stringify({
+              ...metadata,
+              push_attempts: nextAttempts,
+              push_sent: nextAttempts >= 10,
+              last_push_error: errorMessage,
+            }),
+          })
+          .eq('id', notification.id);
+
+        console.error('[quickReportExpiryPush] FCM delivery failed:', pushError);
+        if (updateError) console.error('[quickReportExpiryPush] could not record FCM failure:', updateError);
+        failed += 1;
       }
     }
-  } catch (error) {
-    console.error('[expireQuickReports] unexpected error:', error);
-  } finally {
-    expiringQuickReports = false;
-  }
-}
 
-expireQuickReportsOnce().catch((error) => console.error('[expireQuickReports] initial run failed:', error));
-setInterval(
-  () => expireQuickReportsOnce().catch((error) => console.error('[expireQuickReports] run failed:', error)),
-  EXPIRE_QUICK_REPORTS_INTERVAL_MS
-);
+    return res.json({ success: true, sent, skipped, failed });
+  } catch (error) {
+    console.error('[quickReportExpiryPush] notification dispatch failed:', error);
+    return res.status(500).json({ success: false, error: 'notification_dispatch_failed' });
+  }
+});
 
 const PORT = process.env.PORT || 3000;
 
