@@ -660,7 +660,7 @@ console.log("================================");
         }
       })();
 
-      const decryptedOwnerEmail = (() => {
+      let decryptedOwnerEmail = (() => {
         if (!foundReport.email) return undefined;
         try {
           return decryptField(foundReport.email) || foundReport.email;
@@ -669,6 +669,29 @@ console.log("================================");
           return foundReport.email;
         }
       })();
+
+      if ((!decryptedOwnerEmail || !String(decryptedOwnerEmail).trim()) && foundReport.user_id) {
+        const { data: ownerRow, error: ownerEmailError } = await supabase
+          .from('users')
+          .select('email')
+          .eq('id', foundReport.user_id)
+          .maybeSingle();
+
+        if (ownerEmailError) {
+          console.error('Failed to load owner email for found-phone notification:', ownerEmailError);
+        } else if (ownerRow?.email) {
+          try {
+            decryptedOwnerEmail = decryptField(ownerRow.email) || ownerRow.email;
+          } catch (emailDecryptError) {
+            console.error('Failed to decrypt owner email from users:', emailDecryptError);
+            decryptedOwnerEmail = ownerRow.email;
+          }
+        }
+      }
+
+      if (decryptedOwnerEmail) {
+        decryptedOwnerEmail = String(decryptedOwnerEmail).trim();
+      }
 
       // ✅ SECURITY: لا نطبع اسم المالك المفكوك التشفير في بيئة الإنتاج
       if (process.env.NODE_ENV !== 'production') {
@@ -857,6 +880,7 @@ console.log("================================");
               .select('notify_email, notify_push')
               .eq('type', ownerRole)
               .maybeSingle();
+            if (pErr) console.error('Failed to load notification settings for owner plan:', pErr);
             if (!pErr && prow) planRow = prow;
           } catch (pFetchErr) {
             console.error('Error fetching plan row:', pFetchErr);
@@ -901,26 +925,50 @@ console.log("================================");
         console.log('Skipping push notification due to plan or missing token.');
       }
 
+      let emailSent = false;
+      let emailStatus = !notifyEmail
+        ? 'disabled_by_plan'
+        : decryptedOwnerEmail
+          ? 'pending'
+          : 'missing_owner_email';
+
       if (notifyEmail && decryptedOwnerEmail) {
         try {
-          // ✅ SECURITY: لا نطبع البريد الإلكتروني الفعلي في بيئة الإنتاج
-          if (process.env.NODE_ENV !== 'production') {
-            console.log('Plan allows email. Sending email to:', decryptedOwnerEmail);
+          if (typeof resend?.emails?.send !== 'function') {
+            emailStatus = 'provider_unavailable';
+            console.error('Resend email provider is unavailable for phone-found notification.');
           } else {
-            console.log('Plan allows email. Sending notification email to owner.');
+            const emailResult = await resend.emails.send({
+              from: process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev',
+              to: decryptedOwnerEmail,
+              subject: localizedContent.emailSubject,
+              html: localizedContent.emailHtml
+            });
+
+            if (emailResult?.error) {
+              emailStatus = 'failed';
+              console.error('Resend rejected phone-found email:', {
+                name: emailResult.error.name,
+                statusCode: emailResult.error.statusCode || null
+              });
+            } else if (!emailResult?.data?.id) {
+              emailStatus = 'failed';
+              console.error('Resend returned no email id for phone-found notification.');
+            } else {
+              emailSent = true;
+              emailStatus = 'sent';
+              console.log('Phone-found email accepted by Resend.');
+            }
           }
-          await resend.emails.send({
-            from: 'onboarding@resend.dev',
-            to: decryptedOwnerEmail.trim(),
-            subject: localizedContent.emailSubject,
-            html: localizedContent.emailHtml
-          });
-          console.log('Email sent (per plan).');
         } catch (emailErr) {
-          console.error('Failed to send plan-based email:', emailErr);
+          emailStatus = 'failed';
+          console.error('Failed to send plan-based email:', {
+            name: emailErr?.name || 'Error',
+            statusCode: emailErr?.statusCode || null
+          });
         }
       } else {
-        console.log('Skipping email notification due to plan or missing email.');
+        console.log(`Skipping phone-found email: ${emailStatus}.`);
       }
 
       // Always persist the found-phone event; the plan only controls push and email delivery.
@@ -1030,7 +1078,12 @@ console.log("================================");
         status: 'success'
       });
 
-      res.json({ success: true, message: 'Notifications sent.' });
+      res.json({
+        success: true,
+        message: 'Notifications processed.',
+        email_sent: emailSent,
+        email_status: emailStatus
+      });
     } catch (err) {
       console.error('خطأ في إرسال الإشعارات:', err);
       res.status(500).json({ error: 'خطأ في إرسال الإشعارات' });
