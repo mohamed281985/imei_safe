@@ -5035,21 +5035,27 @@ app.get('/api/get-contact-info', verifyJwtToken, async (req, res) => {
     }
 
     const normalizedIncoming = phoneId.replace(/\D/g, '');
-    let foundReport = null;
+    const matchingReports = [];
     for (const r of allReports) {
       let decrypted = null;
       try {
         decrypted = decryptField(r.imei);
       } catch (e) { }
       if (decrypted && decrypted.replace(/\D/g, '') === normalizedIncoming) {
-        foundReport = r;
-        break;
+        matchingReports.push(r);
       }
     }
 
-    if (!foundReport) {
+    if (matchingReports.length === 0) {
       return res.status(404).json({ error: 'لم يتم العثور على الهاتف في البلاغات' });
     }
+
+    const foundReport =
+      matchingReports.find((report) => report.user_id === requesterId && report.finder_phone)
+      || matchingReports.find((report) => report.user_id === requesterId)
+      || matchingReports.find((report) => report.finder_user_id === requesterId && report.finder_phone)
+      || matchingReports.find((report) => report.finder_user_id === requesterId)
+      || matchingReports[0];
 
     // تفويض: يسمح فقط لمالك البلاغ أو الواجد المرتبط بالبلاغ.
     const isOwner = !!foundReport.user_id && foundReport.user_id === requesterId;

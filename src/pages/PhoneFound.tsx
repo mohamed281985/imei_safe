@@ -25,6 +25,9 @@ const PhoneFound: React.FC = () => {
 
   useEffect(() => {
     const fetchPhoneData = async () => {
+      const state = location.state as { finderPhone?: unknown } | null;
+      const fallbackFinderPhone = typeof state?.finderPhone === 'string' ? state.finderPhone : null;
+
       try {
         setLoading(true);
         setError(null);
@@ -66,17 +69,24 @@ const PhoneFound: React.FC = () => {
         console.log('رد السيرفر:', result);
 
         if (!response.ok) {
-          setError(result?.error || 'حدث خطأ في جلب بيانات الهاتف');
-          setFinderPhone(null);
+          setImei(imeiToUse);
+          setFinderPhone(fallbackFinderPhone);
+          if (!fallbackFinderPhone) {
+            setError(result?.error || 'حدث خطأ في جلب بيانات الهاتف');
+          }
         } else {
           setImei(result?.imei || imeiToUse);
-          setFinderPhone(result?.phone || null);
+          setFinderPhone(result?.phone || fallbackFinderPhone);
           console.log('تم تعيين بيانات الهاتف من السيرفر:', { imei: result?.imei || imeiToUse, finderPhone: result?.phone });
         }
       } catch (err) {
         console.error('خطأ في جلب بيانات الهاتف:', err);
-        setError('حدث خطأ غير متوقع: ' + (err instanceof Error ? err.message : String(err)));
-        setFinderPhone(null);
+        const state = location.state as { finderPhone?: unknown } | null;
+        const fallbackFinderPhone = typeof state?.finderPhone === 'string' ? state.finderPhone : null;
+        setFinderPhone(fallbackFinderPhone);
+        if (!fallbackFinderPhone) {
+          setError('حدث خطأ غير متوقع: ' + (err instanceof Error ? err.message : String(err)));
+        }
       } finally {
         setLoading(false);
       }
@@ -93,7 +103,7 @@ const PhoneFound: React.FC = () => {
     }, 15000);
     
     return () => clearTimeout(timer);
-  }, [routeImei]); // إضافة routeImei كاعتماد
+  }, [routeImei, location.search, location.state]);
 
   // تعديل دالة فتح واتساب
   const handleWhatsAppClick = async () => {

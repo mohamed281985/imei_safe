@@ -19,6 +19,7 @@ interface Notification {
   created_at: string;
   is_read: boolean;
   notification_type?: string;
+  finder_phone?: string;
   imei?: string;
   metadata?: {
     imei?: string;
@@ -109,7 +110,10 @@ const BottomNavbar: React.FC<BottomNavbarProps> = ({ isVisible = true }) => {
       if (notification.notification_type === 'phone_found') {
         const imei = notification.imei || (notification.metadata && notification.metadata.imei);
         if (imei) {
-          navigate(`/phone-found?imei=${encodeURIComponent(imei)}`);
+          const finderPhone = notification.metadata?.finder_phone || notification.finder_phone;
+          navigate(`/phone-found?imei=${encodeURIComponent(imei)}`, {
+            state: { finderPhone: typeof finderPhone === 'string' ? finderPhone : null }
+          });
           setShowNotifications(false);
         }
       }

@@ -18,6 +18,7 @@ interface NotificationRecord {
   is_read: boolean;
   notification_type?: string;
   type?: string;
+  finder_phone?: string;
   imei?: string;
   is_deleted?: string;
   metadata?: { imei?: string; [key: string]: unknown };
@@ -155,7 +156,13 @@ const NotificationsPage: React.FC = () => {
     const notificationType = notification.notification_type || notification.type;
     const imei = notification.imei || notification.metadata?.imei;
     if (notificationType === 'phone_found' && imei) {
-      navigate(`/phone-found?imei=${encodeURIComponent(imei)}`);
+      const metadataFinderPhone = notification.metadata?.finder_phone;
+      const finderPhone = typeof metadataFinderPhone === 'string'
+        ? metadataFinderPhone
+        : notification.finder_phone;
+      navigate(`/phone-found?imei=${encodeURIComponent(imei)}`, {
+        state: { finderPhone: finderPhone || null }
+      });
     }
   };
 
