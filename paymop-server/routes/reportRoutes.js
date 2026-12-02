@@ -584,9 +584,11 @@ console.log("================================");
       if (imeiHash) {
         const result = await supabase
           .from('phone_reports')
-          .select('id, user_id, imei, email, owner_name, fcm_token, finder_user_id')
+          .select('id, user_id, imei, email, owner_name, fcm_token, finder_user_id, report_date, updated_at')
           .eq('imei_hash', imeiHash)
-          .order('id', { ascending: true });
+          .order('report_date', { ascending: false, nullsFirst: false })
+          .order('updated_at', { ascending: false, nullsFirst: false })
+          .order('id', { ascending: false });
         allReports = result.data || [];
         reportError = result.error;
       }
@@ -594,8 +596,10 @@ console.log("================================");
       if ((!allReports || !allReports.length) && reportError === null) {
         const legacy = await supabase
           .from('phone_reports')
-          .select('id, user_id, imei, email, owner_name, fcm_token, finder_user_id')
-          .order('id', { ascending: true });
+          .select('id, user_id, imei, email, owner_name, fcm_token, finder_user_id, report_date, updated_at')
+          .order('report_date', { ascending: false, nullsFirst: false })
+          .order('updated_at', { ascending: false, nullsFirst: false })
+          .order('id', { ascending: false });
         allReports = legacy.data || [];
         reportError = legacy.error;
       }

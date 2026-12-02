@@ -5024,10 +5024,11 @@ app.get('/api/get-contact-info', verifyJwtToken, async (req, res) => {
 
     const { data: allReports, error: reportError } = await supabase
       .from('phone_reports')
-      .select('id, imei, email, owner_name, finder_phone, user_id, finder_user_id')
-
+      .select('id, imei, email, owner_name, finder_phone, user_id, finder_user_id, report_date, updated_at')
       .not('status', 'eq', 'rejected')
-      .order('id', { ascending: true });
+      .order('report_date', { ascending: false, nullsFirst: false })
+      .order('updated_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false });
 
     if (reportError || !allReports || allReports.length === 0) {
       console.error('No phone_reports found. Error:', reportError);
@@ -5050,12 +5051,13 @@ app.get('/api/get-contact-info', verifyJwtToken, async (req, res) => {
       return res.status(404).json({ error: 'لم يتم العثور على الهاتف في البلاغات' });
     }
 
-    const foundReport =
-      matchingReports.find((report) => report.user_id === requesterId && report.finder_phone)
-      || matchingReports.find((report) => report.user_id === requesterId)
-      || matchingReports.find((report) => report.finder_user_id === requesterId && report.finder_phone)
-      || matchingReports.find((report) => report.finder_user_id === requesterId)
-      || matchingReports[0];
+    const foundReport = matchingReports.find((report) => (
+      report.user_id === requesterId || report.finder_user_id === requesterId
+    ));
+
+    if (!foundReport) {
+      return res.status(403).json({ error: 'Forbidden: not authorized to access this contact info' });
+    }
 
     // تفويض: يسمح فقط لمالك البلاغ أو الواجد المرتبط بالبلاغ.
     const isOwner = !!foundReport.user_id && foundReport.user_id === requesterId;
