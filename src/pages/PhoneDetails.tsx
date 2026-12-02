@@ -3,7 +3,6 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
-import { createNotification } from '../lib/notificationService';
 import PageContainer from '../components/PageContainer';
 import AppNavbar from '../components/AppNavbar';
 import { Phone, Calendar, MapPin, User, Shield, ArrowLeft, CheckCircle, AlertTriangle } from 'lucide-react';
@@ -142,7 +141,6 @@ const PhoneDetails: React.FC = () => {
     }
 
     setIsNotifying(true);
-    const ownerEmail = phone.email;
     let notificationSent = false;
     let emailSent = false;
 
@@ -186,114 +184,6 @@ const PhoneDetails: React.FC = () => {
         toast({ title: 'تنبيه', description: 'تم العثور على الهاتف لكن لم يتم حفظ رقمك في قاعدة البيانات.', variant: 'destructive' });
       } else {
         console.log('Finder phone saved to database successfully');
-        
-        // حفظ البيانات في جدول notifications
-        try {
-          // جلب email واللغة لصاحب الهاتف من السيرفر باستخدام imei
-          let ownerEmailForNotification = null;
-          let ownerLanguageForNotification: string | null = null;
-          try {
-            const { data: { session } } = await supabase.auth.getSession();
-            const token = session?.access_token;
-            const response = await fetch('https://imei-safe.me/api/get-owner-email-by-imei', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-              },
-              body: JSON.stringify({ imei: phone.imei })
-            });
-            const result = await response.json();
-            if (!response.ok || !result?.email) {
-              throw new Error(result?.error || 'لم يتم العثور على سجل للهاتف في قاعدة البيانات');
-            }
-            ownerEmailForNotification = result.email;
-            ownerLanguageForNotification = result.language || null;
-            console.log('Found email from phone report:', ownerEmailForNotification);
-          } catch (err) {
-            console.error('Error finding email for notification:', err);
-            throw new Error('فشل في العثور على البريد الإلكتروني الخاص بهذا الهاتف');
-          }
-
-          const normalizedLang = String(ownerLanguageForNotification || 'ar').toLowerCase();
-          const contentByLang = {
-            ar: {
-              title: 'تم العثور على هاتفك!',
-              body: `مبروك! تم العثور على هاتفك. للتواصل مع الشخص الذي وجده، يرجى الاتصال على الرقم: ${finderPhone}.`
-            },
-            en: {
-              title: 'Your phone was found!',
-              body: `Congratulations! Your phone was found. To contact the finder, please call: ${finderPhone}.`
-            },
-            fr: {
-              title: 'Votre téléphone a été retrouvé !',
-              body: `Félicitations ! Votre téléphone a été retrouvé. Pour contacter la personne qui l'a trouvé, appelez : ${finderPhone}.`
-            },
-            hi: {
-              title: 'आपका फोन मिल गया है!',
-              body: `बधाई हो! आपका फोन मिल गया है। खोजने वाले से संपर्क करने के लिए कॉल करें: ${finderPhone}.`
-            }
-          };
-
-          const localizedContent = contentByLang[normalizedLang] || contentByLang.ar;
-
-          const notificationPayload = { 
-            title: localizedContent.title, 
-            body: localizedContent.body,
-            user_id: currentUserId, // لم نعد نستخدم user_id في الإشعارات
-            finder_phone: finderPhone,
-            imei: phone.imei,
-            email: ownerEmailForNotification, // بريد صاحب الهاتف
-            notification_type: 'phone_found',
-            is_read: false,
-            created_at: new Date().toISOString() 
-          };
-
-          console.log('Attempting to save notification with data:', notificationPayload);
-          console.log('Owner email for notification:', ownerEmailForNotification);
-          console.log('Current user email:', user?.email);
-
-          // استخدام دالة createNotification الجديدة
-          let notificationData, notificationError;
-          try {
-            const result = await createNotification(notificationPayload);
-            notificationData = result;
-            console.log('Notification saved successfully:', notificationData);
-          } catch (error) {
-            notificationError = error;
-            console.error('Error saving notification:', error);
-            console.error('Error details:', {
-              message: error.message,
-              code: error.code,
-              hint: error.hint,
-              details: error.details
-            });
-          }
-
-          // التحقق إذا كان الخطأ بسبب سياسة الأمان
-          if (notificationError && notificationError.code === '42501') {
-            toast({ 
-              title: 'تحذير', 
-              description: `تم حفظ رقم الهاتف بنجاح، لكن لم يتمكن النظام من إرسال إشعار للمالك بسبب إعدادات الأمان. يرجى التواصل مع المالك مباشرة عبر الرقم: ${finderPhone}`, 
-              variant: 'default' 
-            });
-          } else if (notificationError) {
-            toast({ 
-              title: 'خطأ', 
-              description: `تم حفظ رقم الهاتف لكن حدث خطأ في حفظ الإشعار: ${notificationError.message || 'غير معروف'}`, 
-              variant: 'destructive' 
-            });
-          }
-        } catch (saveError) {
-          console.error('Error saving notification:', saveError);
-          if (saveError instanceof Error) {
-            toast({ 
-              title: 'خطأ', 
-              description: `حدث خطأ أثناء حفظ الإشعار: ${saveError.message}`, 
-              variant: 'destructive' 
-            });
-          }
-        }
         
         // 3. إعادة جلب بيانات الهاتف لتحديث الواجهة
         await fetchPhoneDetails();

@@ -261,44 +261,6 @@ const WelcomeSearch: React.FC = () => {
       if (!updateResponse.status || !updateResult.success) {
         toast({ title: t('alert_warning'), description: t('phone_found_but_not_saved'), variant: 'destructive' });
       } else {
-
-        // حفظ البيانات في جدول notifications
-        try {
-          // جلب email لصاحب الهاتف من phone_reports باستخدام imei
-          let ownerEmailForNotification = null;
-          try {
-            const { data: { session } } = await supabase.auth.getSession();
-            const token = session?.access_token;
-            const response = await axiosInstance.post('/api/get-owner-email-by-imei',
-              { imei: phoneId },
-              {
-                headers: {
-                  'Authorization': `Bearer ${token}`
-                }
-              }
-            );
-            const result = response.data;
-            if (response.status !== 200 || !result?.email) {
-              throw new Error(result?.error || t('phone_not_found_in_database'));
-            }
-            ownerEmailForNotification = result.email;
-          } catch (err) {
-            console.debug('Error finding email for notification:', err);
-            throw new Error(t('finder_email_fetch_failed'));
-          }
-
-          // الخادم يتكفل بإنشاء الإشعار في جدول notifications باستخدام service role
-          // لا نحتاج لإنشاء إشعار من الواجهة الأمامية (RLS يمنع ذلك)
-        } catch (saveError) {
-          if (saveError instanceof Error) {
-            toast({
-              title: t('error'),
-              description: t('notification_save_error', { error: saveError.message }),
-              variant: 'destructive'
-            });
-          }
-        }
-
         notificationSent = updateResult.success || updateResult.ok;
         emailSent = updateResult.success || updateResult.ok;
 

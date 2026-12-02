@@ -584,7 +584,7 @@ console.log("================================");
       if (imeiHash) {
         const result = await supabase
           .from('phone_reports')
-          .select('id, imei, email, owner_name, fcm_token, finder_user_id')
+          .select('id, user_id, imei, email, owner_name, fcm_token, finder_user_id')
           .eq('imei_hash', imeiHash)
           .order('id', { ascending: true });
         allReports = result.data || [];
@@ -594,7 +594,7 @@ console.log("================================");
       if ((!allReports || !allReports.length) && reportError === null) {
         const legacy = await supabase
           .from('phone_reports')
-          .select('id, imei, email, owner_name, fcm_token, finder_user_id')
+          .select('id, user_id, imei, email, owner_name, fcm_token, finder_user_id')
           .order('id', { ascending: true });
         allReports = legacy.data || [];
         reportError = legacy.error;
