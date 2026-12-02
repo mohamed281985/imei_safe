@@ -11,6 +11,7 @@ export const SECURITY_CONFIG = {
     'http://localhost:8081',
     'http://localhost:8082',
     'https://imei-safe.me',
+    'https://imeisafe.me',
     'https://admin.imeisafe.me',
     "https://app.imei-safe.me",
 

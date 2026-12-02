@@ -1588,6 +1588,7 @@ const allowedOrigins = [
   'http://localhost:8081',       // السماح للمنفذ 8081
   'http://localhost:8082',       // لوحة الإدارة المحلية
   'https://imei-safe.me',
+  'https://imeisafe.me',
   'https://admin.imeisafe.me',
   "https://app.imei-safe.me",
   'https://imei-admin-control.onrender.com',
