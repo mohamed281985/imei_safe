@@ -90,7 +90,7 @@ const RecoveryCard: React.FC = () => {
     const shareData = {
       title: 'بطاقة هاتفي - IMEI SAFE',
       text: `استخدم رمز الجهاز التالي للاسترداد: ${deviceCode}`,
-      url: `https://imeisafe.me/found/${qrToken}`
+      url: `https://app.imeisafe.me/found/${qrToken}`
     };
 
     if (navigator.share) {
@@ -285,12 +285,12 @@ const RecoveryCard: React.FC = () => {
                 <CardContent>
                   {qrToken ? (
                     <div className="space-y-2">
-                      <p className="text-xs text-slate-700 break-all font-bold">{`https://imeisafe.me/found/${qrToken}`}</p>
+                      <p className="text-xs text-slate-700 break-all font-bold">{`https://app.imeisafe.me/found/${qrToken}`}</p>
                       <div className="flex items-center gap-2">
                         <Button 
                           variant="ghost" 
                           size="sm" 
-                          onClick={() => copyToClipboard(`https://imeisafe.me/found/${qrToken}`)}
+                          onClick={() => copyToClipboard(`https://app.imeisafe.me/found/${qrToken}`)}
                           className="text-slate-600 hover:text-slate-800 hover:bg-slate-100"
                         >
                           <Copy size={14} className="ml-2" />

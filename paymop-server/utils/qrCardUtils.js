@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import qrcode from 'qrcode';
 
 const QR_BUCKET = 'registerphone';
-const RECOVERY_BASE_URL = 'https://imeisafe.me';
+const RECOVERY_BASE_URL = 'https://app.imeisafe.me';
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 1800;
 

@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://imeisafe.me/api/:path*"
+    },
+    {
+      "source": "/paymob/:path*",
+      "destination": "https://imeisafe.me/paymob/:path*"
+    },
+    {
+      "source": "/:path*",
+      "destination": "/index.html"
+    }
+  ]
+}

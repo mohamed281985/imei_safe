@@ -304,7 +304,7 @@ const FoundByQrToken: React.FC = () => {
                   <Link2 size={18} className="text-imei-cyan" />
                   <span className="text-base font-semibold text-white">رابط الاسترداد</span>
                 </div>
-                <p className="break-all">https://imeisafe.me/found/{qrToken}</p>
+                <p className="break-all">https://app.imeisafe.me/found/{qrToken}</p>
               </div>
             </div>
           </div>
