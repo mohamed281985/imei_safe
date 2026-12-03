@@ -38,7 +38,7 @@ export function registerReportRoutes({
     }
   };
 
-  const checkQuickReportAvailability = async (userId, imei) => {
+  const checkQuickReportAvailability = async (imei) => {
     const incomingImeiHash = getImeiHash(imei);
     const normalizedIncomingImei = normalizeDigitsOnly(imei);
     const matchesIncomingImei = (report) => {
@@ -83,9 +83,7 @@ export function registerReportRoutes({
       return { available: false, reason: 'active_report' };
     }
 
-    const relatedQuickReports = (quickReports || []).filter((report) => (
-      report.user_id === userId || matchesIncomingImei(report)
-    ));
+    const relatedQuickReports = (quickReports || []).filter(matchesIncomingImei);
     if (relatedQuickReports.some((report) => !isQuickReportCooldownComplete(report))) {
       return { available: false, reason: 'cooldown' };
     }
@@ -103,7 +101,7 @@ export function registerReportRoutes({
         return res.status(400).json({ success: false, error: 'invalid_imei' });
       }
 
-      const availability = await checkQuickReportAvailability(req.user.id, imei);
+      const availability = await checkQuickReportAvailability(imei);
       return res.json({ success: true, ...availability });
     } catch (error) {
       console.error('Error checking quick report availability:', error);
@@ -188,7 +186,7 @@ export function registerReportRoutes({
       if (isQuickReport) {
         let availability;
         try {
-          availability = await checkQuickReportAvailability(req.user.id, data.imei);
+          availability = await checkQuickReportAvailability(data.imei);
         } catch (availabilityError) {
           console.error('Error checking quick report availability before submission:', availabilityError);
           return sendError(res, 500, 'حدث خطأ في التحقق من البلاغات النشطة', availabilityError, { success: false });
