@@ -5,6 +5,97 @@ import { registerReportRoutes } from './reportRoutes.js';
 
 const requestedImei = '490154203237518';
 
+const createReportSubmissionHandler = ({ quick = false } = {}) => {
+  let handler;
+  let insertedReport;
+  const app = {
+    post(path, ...routeHandlers) {
+      if (path === '/api/report-lost-phone') {
+        handler = routeHandlers[routeHandlers.length - 1];
+      }
+    },
+    get() {}
+  };
+  const supabase = {
+    from(table) {
+      let operation = 'select';
+      let insertedRows = [];
+      const query = {
+        select() {
+          return this;
+        },
+        insert(rows) {
+          operation = 'insert';
+          insertedRows = rows;
+          return this;
+        },
+        eq() {
+          return this;
+        },
+        is() {
+          return this;
+        },
+        order() {
+          return this;
+        },
+        single() {
+          return Promise.resolve({ data: null, error: null });
+        },
+        then(resolve, reject) {
+          let data = [];
+          if (table === 'phone_reports' && operation === 'insert') {
+            insertedReport = insertedRows[0];
+            data = insertedRows;
+          }
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
+        }
+      };
+      return query;
+    }
+  };
+
+  registerReportRoutes({
+    app,
+    supabase,
+    verifyJwtToken: (_req, _res, next) => next(),
+    decryptField: (value) => value,
+    encryptAES: (value) => ({ encryptedData: value, iv: 'iv', authTag: 'tag' }),
+    hashPasswordForStorage: (value) => value,
+    sendError: (_res, status, message) => ({ status, message }),
+    logAudit: () => {},
+    sendFCMNotificationV1: () => {},
+    resend: {},
+    crypto
+  });
+
+  return async () => {
+    const response = {
+      statusCode: 200,
+      body: null,
+      status(statusCode) {
+        this.statusCode = statusCode;
+        return this;
+      },
+      json(body) {
+        this.body = body;
+        return this;
+      }
+    };
+
+    await handler({
+      user: { id: 'user-1', role: 'user' },
+      body: {
+        imei: requestedImei,
+        ...(quick ? { report_mode: 'quick' } : { receipt_image_url: 'phone_reports/receipt.jpg' }),
+        status: 'active'
+      },
+      headers: {},
+      ip: '127.0.0.1'
+    }, response);
+    return { response, insertedReport };
+  };
+};
+
 const createAvailabilityHandler = (quickReports) => {
   let handler;
   const app = {
@@ -71,6 +162,27 @@ const createAvailabilityHandler = (quickReports) => {
     return response;
   };
 };
+
+test('new permanent reports enter review as pending regardless of client status', async () => {
+  const submitReport = createReportSubmissionHandler();
+
+  const { response, insertedReport } = await submitReport();
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.success, true);
+  assert.equal(insertedReport.status, 'pending');
+});
+
+test('new quick reports enter review as pending regardless of client status', async () => {
+  const submitReport = createReportSubmissionHandler({ quick: true });
+
+  const { response, insertedReport } = await submitReport();
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.success, true);
+  assert.equal(insertedReport.report_mode, 'quick');
+  assert.equal(insertedReport.status, 'pending');
+});
 
 test('a quick report for another IMEI does not block this user for 90 days', async () => {
   const checkAvailability = createAvailabilityHandler([{

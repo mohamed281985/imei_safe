@@ -419,6 +419,10 @@ console.log("================================");
       }
 
       // Upgrade an active quick report in place; otherwise create a new report.
+      const newReport = {
+        ...data,
+        status: 'pending'
+      };
       let savedReports;
       let error;
       if (quickReportToUpgrade) {
@@ -447,7 +451,7 @@ console.log("================================");
       } else {
         const insertResult = await supabase
           .from('phone_reports')
-          .insert([data])
+          .insert([newReport])
           .select();
         savedReports = insertResult.data;
         error = insertResult.error;
@@ -533,16 +537,17 @@ console.log("================================");
 
       // 📝 Audit Log: Record lost phone report
       const reportedImei = req.body.imei || 'unknown';
+      const reportStatus = savedReports?.[0]?.status || 'pending';
       await logAudit({
         userId: req.user.id,
         action: 'report_lost_phone',
         resourceType: 'phone_report',
         resourceId: savedReports?.[0]?.id,
         oldValues: null,
-        newValues: { status: 'active' },
+        newValues: { status: reportStatus },
         details: {
           imei_last_4: reportedImei.slice(-4),
-          status: 'active'
+          status: reportStatus
         },
         ip: req.headers['x-forwarded-for']?.split(',')[0] || req.ip || null,
         userAgent: req.headers['user-agent'] || null,
