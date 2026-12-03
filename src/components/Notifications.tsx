@@ -48,7 +48,7 @@ const Notifications: React.FC<NotificationsProps> = ({ isBottomNavbarVersion = f
       } else {
         setLoadingImeis(prev => ({ ...prev, [id]: true }));
         try {
-          const response = await axiosInstance.post('https://imei-safe.me/api/report-details-decrypted', { reportId: id });
+          const response = await axiosInstance.post('https://imeisafe.me/api/report-details-decrypted', { reportId: id });
           const data = response.data;
           if (data.success) {
             setDecryptedData(prev => ({ ...prev, [id]: data }));

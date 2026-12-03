@@ -244,7 +244,7 @@ const AppCore = () => {
           return;
         }
 
-        const response = await fetch('https://imei-safe.me/api/update-fcm-token', {
+        const response = await fetch('https://imeisafe.me/api/update-fcm-token', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

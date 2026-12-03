@@ -188,7 +188,7 @@ const BusinessTransfer: React.FC = () => {
   const { user } = useAuth();
   const userRole = useAppUserRole(user?.id);
   const navigate = useNavigate();
-  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? 'https://imei-safe.me' : '/api');
+  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? 'https://imeisafe.me' : '/api');
   
   const handleReceiptCamera = async () => {
     if ((typeof navigator !== 'undefined') && (navigator.userAgent.includes('Capacitor') || navigator.userAgent.includes('Android') || navigator.userAgent.includes('iPhone'))) {

@@ -232,7 +232,7 @@ export default function BusinessSignup() {
         if (returnedId) {
           // --- التعديل هنا: إرسال الهاتف ورمز الدولة بشكل منفصل ---
           const response = await fetch(
-            'https://imei-safe.me/api/register',
+            'https://imeisafe.me/api/register',
             {
               method: 'POST',
               headers: {

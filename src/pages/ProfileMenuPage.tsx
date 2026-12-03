@@ -28,7 +28,7 @@ interface PhoneInfo {
 }
 
 // Constants
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? 'https://imei-safe.me' : '');
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? 'https://imeisafe.me' : '');
 // Main component
 const ProfileMenuPage: React.FC = () => {
     useScrollToTop();

@@ -105,7 +105,7 @@ const PageAdvertisement = ({ pageName }: PageAdvertisementProps) => {
   const [imagesReady, setImagesReady] = useState(false);
   const [lastShownIndex, setLastShownIndex] = useState<number | null>(null);
 
-  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string) || 'https://imei-safe.me';
+  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string) || 'https://imeisafe.me';
 
   // دالة لخلق ترتيب عشوائي مع عدم تكرار الصور المتتالية
   const getRandomAdIndex = (currentIndex: number, lastIndex: number | null) => {

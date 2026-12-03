@@ -27,7 +27,7 @@ export class NotificationService {
         return { success: false, error: 'غير مصرح: يجب تسجيل الدخول' };
       }
 
-      const apiBase = typeof window !== 'undefined' ? window.location.origin : 'https://imei-safe.me';
+      const apiBase = typeof window !== 'undefined' ? window.location.origin : 'https://imeisafe.me';
       const endpoint = import.meta.env.PROD ? `${apiBase}/api/send-notification` : '/api/send-notification';
       const response = await fetch(endpoint, {
         method: 'POST',

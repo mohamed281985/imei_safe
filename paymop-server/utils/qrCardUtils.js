@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import qrcode from 'qrcode';
 
 const QR_BUCKET = 'registerphone';
+const RECOVERY_BASE_URL = 'https://imeisafe.me';
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 1800;
 
@@ -155,7 +156,7 @@ export const createOrRefreshRecoveryCard = async (supabase, registeredPhone, { f
 
   const token = shouldRefresh ? generateQrToken() : registeredPhone.qr_token;
   const deviceCode = shouldRefresh ? generateDeviceCode() : registeredPhone.device_code;
-  const qrUrl = `https://app.imei-safe.me/found/${token}`;
+  const qrUrl = `${RECOVERY_BASE_URL}/found/${token}`;
   const filePath = `qr-cards/${token}.png`;
 
   const cardBuffer = await generateRecoveryCard({ qrUrl, deviceCode });
@@ -183,6 +184,26 @@ export const createOrRefreshRecoveryCard = async (supabase, registeredPhone, { f
   }
 
   return data;
+};
+
+export const reissueRecoveryCardImage = async (supabase, registeredPhone) => {
+  if (!registeredPhone?.id || !registeredPhone.qr_token || !registeredPhone.device_code || !registeredPhone.qr_card_url) {
+    throw new Error('Registered phone is missing recovery card data.');
+  }
+
+  const storagePath = normalizeStoragePath(registeredPhone.qr_card_url);
+  if (!storagePath || !storagePath.startsWith('qr-cards/')) {
+    throw new Error('Registered phone has an invalid recovery card storage path.');
+  }
+
+  const qrUrl = `${RECOVERY_BASE_URL}/found/${registeredPhone.qr_token}`;
+  const cardBuffer = await generateRecoveryCard({
+    qrUrl,
+    deviceCode: registeredPhone.device_code
+  });
+
+  await uploadCard(supabase, storagePath, cardBuffer);
+  return storagePath;
 };
 
 export const getRecoveryCard = async (supabase, registeredPhone) => {

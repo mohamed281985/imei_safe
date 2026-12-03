@@ -41,7 +41,7 @@ const validateUrl = (url: string) => {
 // طلب توقيع من الخادم. يجب أن يتم التوقيع الحقيقي على الخادم.
 const requestSignature = async (payload: { merchantOrderId: string; amount: number; timestamp: number }) => {
   try {
-    const resp = await fetch('https://imei-safe.me/paymob/sign', {
+    const resp = await fetch('https://imeisafe.me/paymob/sign', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -449,8 +449,8 @@ const SpecialAd = () => {
           merchantOrderId: `ads_payment-${user.id}-${Date.now()}`,
           isSpecialAd: true,
           adData: adData,
-          redirect_url_success: `https://imei-safe.me/paymob/redirect-success`,
-          redirect_url_failed: `https://imei-safe.me/paymob/redirect-failed`
+          redirect_url_success: `https://imeisafe.me/paymob/redirect-success`,
+          redirect_url_failed: `https://imeisafe.me/paymob/redirect-failed`
         };
         // أرفق طابع زمني واطلب توقيعًا من الخادم قبل إرسال بيانات الدفع
         const timestamp = Date.now();
@@ -463,7 +463,7 @@ const SpecialAd = () => {
 
         const paymentPayload = { ...paymentData, timestamp, signature };
 
-        const response = await fetch('https://imei-safe.me/paymob/create-payment', {
+        const response = await fetch('https://imeisafe.me/paymob/create-payment', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(paymentPayload)
@@ -648,8 +648,8 @@ const SpecialAd = () => {
         isSpecialAd: true,
         adData: adData,
         adId: adId,
-        redirect_url_success: `https://imei-safe.me/paymob/redirect-success`,
-        redirect_url_failed: `https://imei-safe.me/paymob/redirect-failed`
+        redirect_url_success: `https://imeisafe.me/paymob/redirect-success`,
+        redirect_url_failed: `https://imeisafe.me/paymob/redirect-failed`
       };
       // إذا كان هذا تحديثاً لإعلان موجود ومُدفوع بالفعل بنفس المبلغ، فلا نفتح بايموب
       if (isUpdateMode && adId) {
@@ -738,7 +738,7 @@ const SpecialAd = () => {
 
       const paymentPayloadUpdate = { ...paymentDataUpdate, timestamp: timestampUpdate, signature: signatureUpdate };
 
-      const responseUpdate = await fetch('https://imei-safe.me/paymob/create-payment', {
+      const responseUpdate = await fetch('https://imeisafe.me/paymob/create-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(paymentPayloadUpdate)

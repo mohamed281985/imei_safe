@@ -553,7 +553,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 if (data.user) {
 
   const response = await fetch(
-    'https://imei-safe.me/api/register',
+    'https://imeisafe.me/api/register',
     {
       method: 'POST',
       headers: {

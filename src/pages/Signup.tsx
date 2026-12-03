@@ -188,7 +188,7 @@ const Signup: React.FC = () => {
         const returnedId = data?.user?.id;
         if (returnedId) {
           const response = await fetch(
-            'https://imei-safe.me/api/register',
+            'https://imeisafe.me/api/register',
             {
               method: 'POST',
               headers: {

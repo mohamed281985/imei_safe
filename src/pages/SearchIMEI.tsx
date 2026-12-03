@@ -342,7 +342,7 @@ const WelcomeSearch: React.FC = () => {
       setHasNotifiedOwner(false);
 
       // مخاطبة السيرفر عبر API
-      // ملاحظة: استخدم https://imei-safe.me للإنتاج أو http://10.0.2.2:3000 للمحاكي
+      // ملاحظة: استخدم https://imeisafe.me للإنتاج أو http://10.0.2.2:3000 للمحاكي
       // ملاحظة أمنية: لا نرسل userId في جسم الطلب لتجنب ثغرة IDOR
       // الخادم سيستخرج userId من التوكن المرسل في الترويسة
       const { data: { session } } = await supabase.auth.getSession();

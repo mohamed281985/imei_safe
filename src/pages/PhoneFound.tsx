@@ -59,7 +59,7 @@ const PhoneFound: React.FC = () => {
         
         const { data: { session } } = await supabase.auth.getSession();
         const token = session?.access_token;
-        const response = await fetch(`https://imei-safe.me/api/get-contact-info?phoneId=${encodeURIComponent(imeiToUse)}`, {
+        const response = await fetch(`https://imeisafe.me/api/get-contact-info?phoneId=${encodeURIComponent(imeiToUse)}`, {
           headers: {
             'Authorization': `Bearer ${token}`
           }

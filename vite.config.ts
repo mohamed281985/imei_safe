@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => ({
     port: 8080,
     proxy: {
       '/paymob': {
-        target: 'https://imei-safe.me',
+        target: 'https://imeisafe.me',
         changeOrigin: true,
         secure: false,
         configure: (proxy, _options) => {

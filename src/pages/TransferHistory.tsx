@@ -116,7 +116,7 @@ const TransferHistory: React.FC = () => {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [hasReachedPrintLimit, setHasReachedPrintLimit] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
-  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://imei-safe.me';
+  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://imeisafe.me';
 
   useEffect(() => {
     const fetchUser = async () => {

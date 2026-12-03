@@ -58,7 +58,7 @@ export default function ResetRegister() {
         const { data: { session } } = await supabase.auth.getSession();
         const token = session?.access_token;
 
-        const response = await fetch('https://imei-safe.me/api/reset-phone-password', {
+        const response = await fetch('https://imeisafe.me/api/reset-phone-password', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

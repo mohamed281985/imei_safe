@@ -279,8 +279,8 @@ const OffersGallery = () => {
                     offer_id: offerIdNum,
                     Actual_payment_date: new Date().toISOString(),
                 },
-                redirect_url_success: 'https://imei-safe.me/paymob/redirect-success',
-                redirect_url_failed: 'https://imei-safe.me/paymob/redirect-failed',
+                redirect_url_success: 'https://imeisafe.me/paymob/redirect-success',
+                redirect_url_failed: 'https://imeisafe.me/paymob/redirect-failed',
             };
 
             if (!Number.isFinite(paymentData.amount) || paymentData.amount <= 0 || !paymentData.email || !paymentData.name) {
@@ -293,7 +293,7 @@ const OffersGallery = () => {
 
             const timestamp = Date.now();
             const signatureResponse = await axiosInstance.post(
-                'https://imei-safe.me/paymob/sign',
+                'https://imeisafe.me/paymob/sign',
                 {
                     merchantOrderId: paymentData.merchantOrderId,
                     offerId: offerIdNum,
@@ -308,7 +308,7 @@ const OffersGallery = () => {
             if (!paymentData.signature) throw new Error(t('error_fetching_signature'));
 
             const paymentResponse = await axiosInstance.post(
-                'https://imei-safe.me/paymob/create-offer-payment',
+                'https://imeisafe.me/paymob/create-offer-payment',
                 paymentData,
                 { timeout: 15000, headers: { Authorization: `Bearer ${tokenForPayment}` } }
             );

@@ -182,7 +182,7 @@ const ProductDetails = () => {
         return;
       }
 
-      const response = await fetch(`https://imei-safe.me/api/store-phone/${product.id}`, {
+      const response = await fetch(`https://imeisafe.me/api/store-phone/${product.id}`, {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'

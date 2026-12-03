@@ -14,7 +14,7 @@ import axiosInstance from '@/services/axiosInterceptor';
 // طلب توقيع من الخادم. يجب أن يتم التوقيع الحقيقي على الخادم.
 const requestSignature = async (payload: { merchantOrderId: string; amount: number; timestamp: number; offerId?: string; paymentType?: 'publish_ad'; offerData?: { type: string; duration_days: number | null } }) => {
   try {
-    const resp = await axiosInstance.post('https://imei-safe.me/paymob/sign', payload);
+    const resp = await axiosInstance.post('https://imeisafe.me/paymob/sign', payload);
     const signature = resp.data?.signature;
     if (typeof signature !== 'string' || !signature) {
       throw new Error(resp.data?.error || 'Failed to obtain signature');
@@ -703,8 +703,8 @@ const PublishAd: React.FC = () => {
         merchantOrderId: `AD-${Date.now()}`,
         isSpecialAd: false,
         adData: fullAdData,
-        redirect_url_success: `https://imei-safe.me/paymob/redirect-success`,
-        redirect_url_failed: `https://imei-safe.me/paymob/redirect-failed`
+        redirect_url_success: `https://imeisafe.me/paymob/redirect-success`,
+        redirect_url_failed: `https://imeisafe.me/paymob/redirect-failed`
       };
       // If user is on a package AND has remaining ads in the package, call package-publish endpoint.
       // If the packageRemaining is 0, fall through to normal payment flow so user can pay for an extra ad.
@@ -796,7 +796,7 @@ const PublishAd: React.FC = () => {
 
       const paymentPayload = { ...paymentData, timestamp, signature };
 
-      const response = await axiosInstance.post('https://imei-safe.me/paymob/create-payment', paymentPayload);
+      const response = await axiosInstance.post('https://imeisafe.me/paymob/create-payment', paymentPayload);
       if (response.status !== 200) {
         const errorData = response.data;
         throw new Error(errorData.error || t('failed_to_create_payment'));

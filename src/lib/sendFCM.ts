@@ -18,7 +18,7 @@ export async function sendFCMNotification({ to, title, body, data }: SendFcmPayl
     throw new Error('Unauthorized: missing access token');
   }
 
-  const apiBase = import.meta.env.VITE_API_BASE_URL || 'https://imei-safe.me';
+  const apiBase = import.meta.env.VITE_API_BASE_URL || 'https://imeisafe.me';
   const res = await fetch(`${apiBase}/api/send-fcm-v1`, {
     method: 'POST',
     headers: {
