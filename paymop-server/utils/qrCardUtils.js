@@ -76,8 +76,8 @@ export const generateRecoveryCard = async ({ qrUrl, deviceCode }) => {
 
   // تحديد مكان وضع رمز QR في القالب (في المكان المخصص له)
   const qrPosition = {
-    left: 160, // موضع X لرمز QR في القالب
-    top: 580   // موضع Y لرمز QR في القالب
+    left: 204, // الحفاظ على تمركز QR بعد تصغيره
+    top: 540
   };
 
   // إنشاء صورة لمعرف الجهاز كنص واضح باستخدام SVG
@@ -94,10 +94,10 @@ export const generateRecoveryCard = async ({ qrUrl, deviceCode }) => {
   // تحديد مكان وضع رمز الجهاز في القالب (أسفل المنتصف)
   const deviceCodePosition = {
     left: 300, // موضع X لرمز الجهاز في القالب (تمركز أفقي)
-    top: 1280  // موضع Y لرمز الجهاز في القالب (في الأسفل)
+    top: 1180
   };
 const resizedQr = await sharp(qrBuffer)
-  .resize(440, 440) // عدل المقاس حسب حجم الإطار
+  .resize(352, 352)
   .png()
   .toBuffer();
   // دمج جميع العناصر معًا
