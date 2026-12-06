@@ -60,6 +60,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="app.imeisafe.me" android:pathPrefix="/ref/" />
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="app.imeisafe.me" android:path="/" />
+            </intent-filter>
             <!-- Capture Supabase https verify links directly (so app receives original https URL)
                  e.g. https://<project>.supabase.co/auth/v1/verify?token=...&type=signup&redirect_to=... -->
             <intent-filter>

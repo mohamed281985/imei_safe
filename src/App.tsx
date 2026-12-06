@@ -165,10 +165,26 @@ const AppCore = () => {
     let active = true;
 
     void CapacitorApp.getLaunchUrl().then((launch) => {
-      if (active && !launch?.url) navigate('/', { replace: true });
+      if (!active || !launch?.url) return;
+
+      try {
+        const url = new URL(launch.url);
+        const referralMatch = url.pathname.match(/^\/ref\/([^/?#]+)/);
+        const customReferralCode = url.protocol === 'myapp:' && url.hostname === 'ref'
+          ? url.pathname.replace(/^\/+/, '').split('/')[0]
+          : '';
+        const referralCode = String(
+          referralMatch?.[1] || customReferralCode || url.searchParams.get('ref') || url.searchParams.get('store_code') || ''
+        ).trim();
+        if (referralCode) {
+          localStorage.setItem('imei_safe_store_referral', referralCode);
+          navigate('/register-phone', { replace: true });
+        }
+      } catch (error) {
+        console.warn('Could not process app launch URL:', error);
+      }
     }).catch((error) => {
       console.warn('Could not determine app launch URL:', error);
-      if (active) navigate('/', { replace: true });
     });
 
     void StoreReferral.getInstallReferrer().then((result) => {
