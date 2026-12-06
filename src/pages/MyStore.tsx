@@ -82,17 +82,21 @@ const MyStore: React.FC = () => {
   const [packageInfo, setPackageInfo] = useState<PackageInfo | null>(null);
   const [storeQr, setStoreQr] = useState<string | null>(null);
   const [downloadingStoreQr, setDownloadingStoreQr] = useState(false);
+  const [storeReferralCode, setStoreReferralCode] = useState<string | null>(null);
+  const [storeReferralPoints, setStoreReferralPoints] = useState(0);
+  const [storeReferralBalance, setStoreReferralBalance] = useState(0);
   const [redemptions, setRedemptions] = useState<StoreRedemption[]>([]);
   const [redemptionCount, setRedemptionCount] = useState(0);
 
   useEffect(() => {
-    if (!profile?.id) {
+    if (!storeReferralCode) {
       setStoreQr(null);
       return;
     }
 
     let active = true;
-    QRCode.toDataURL(`IMEI-SAFE:STORE:${profile.id}`, {
+    const landingUrl = `https://app.imeisafe.me/ref/${encodeURIComponent(storeReferralCode)}`;
+    QRCode.toDataURL(landingUrl, {
       errorCorrectionLevel: 'H',
       width: 1024,
       margin: 4,
@@ -105,7 +109,7 @@ const MyStore: React.FC = () => {
     });
 
     return () => { active = false; };
-  }, [profile?.id]);
+  }, [storeReferralCode]);
 
   useEffect(() => {
     let active = true;
@@ -154,6 +158,17 @@ const MyStore: React.FC = () => {
           }
         } catch (error) {
           console.warn('Could not load store package ad counts:', error);
+        }
+
+        try {
+          const { data: referralStats } = await axiosInstance.get('/api/business/referral-info');
+          if (active && referralStats?.success) {
+            setStoreReferralCode(referralStats.referralCode || null);
+            setStoreReferralPoints(Number(referralStats.phoneRegistrationPoints) || 0);
+            setStoreReferralBalance(Number(referralStats.points) || 0);
+          }
+        } catch (error) {
+          console.warn('Could not load store referral info:', error);
         }
 
         const storedUrl = storeProfile?.store_image_url || null;
@@ -322,6 +337,16 @@ const MyStore: React.FC = () => {
           <div className="text-center sm:text-right">
             <div className="mb-1 flex items-center justify-center gap-2 text-sm font-bold text-slate-900 sm:justify-start"><QrCode className="h-5 w-5 text-teal-700" /><h2 className="font-black">{t('store_qr_title')}</h2></div>
             <p className="max-w-sm text-sm font-bold text-slate-700">{t('store_qr_description')}</p>
+            <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-lg bg-emerald-50 px-3 py-2">
+                <p className="text-xs font-bold text-slate-600">نقاط الإحالة</p>
+                <p className="text-lg font-black text-emerald-700">{storeReferralBalance}</p>
+              </div>
+              <div className="rounded-lg bg-sky-50 px-3 py-2">
+                <p className="text-xs font-bold text-slate-600">لكل هاتف مسجل</p>
+                <p className="text-lg font-black text-sky-700">{storeReferralPoints}</p>
+              </div>
+            </div>
             <button type="button" onClick={() => void downloadStoreQr()} disabled={!storeQr || downloadingStoreQr} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">
               <Download className="h-4 w-4" /> {downloadingStoreQr ? t('store_qr_preparing') : t('store_qr_download')}
             </button>

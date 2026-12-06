@@ -261,6 +261,16 @@ export default {
   "phone_lost": "هاتف مفقود",
   "phone_reported_lost": "تم الإبلاغ عن فقدان هذا الهاتف", // تم تحسين الترجمة
   "phone_reported_lost_message": "هذا الهاتف مفقود ومقدم به بلاغ",
+  "search_result_safety_title": "تأكد معنا من أمان أجهزتك",
+  "search_result_safety_subtitle": "منصة موثوقة لحماية الأجهزة من الفقد أو السرقة",
+  "search_result_reported_lost_title": "هذا الهاتف مُبلّغ عن فقده أو سرقته",
+  "search_result_contact_owner_now": "إذا عثرت على هذا الهاتف، يُرجى التواصل مع المالك فورًا.",
+  "search_result_no_report_title": "هذا الهاتف غير مسجل به إخطار فقد",
+  "search_result_no_report_message": "لم يتم تسجيل أي بلاغ فقد أو سرقة لهذا الجهاز.",
+  "search_result_not_registered_title": "هذا الهاتف غير مسجل لدينا في التطبيق",
+  "search_result_not_registered_message": "لم نعثر على رقم IMEI هذا ضمن قاعدة بيانات الأجهزة المسجلة لدينا.",
+  "search_result_guest_registered_message": "سجّل الدخول للاطلاع على المعلومات المرتبطة بهذا الهاتف.",
+  "search_result_check_other_imei": "افحص رقم IMEI2 الآخر الموجود على العلبة أو الهاتف؛ فقد يكون البلاغ مسجلًا على الرقم الآخر.",
   "phone_has_active_report": "يوجد بلاغ نشط على هذا الهاتف",
   "phone_not_reported": "لم يتم الإبلاغ عن فقدان هذا الهاتف", // تم تحسين الترجمة
   "phone_not_registered_register_now": "هذا الهاتف غير مسجل بنظامنا التسجيل الآن",
@@ -669,7 +679,7 @@ export default {
   'owner_data_loaded': 'تم تحميل بيانات المالك',
   'phone_is_reported_as_lost': 'هذا الهاتف مسجل في قائمة المفقودات',
   "this_phone_is_registered_in_our_system_since": "هذا الهاتف تم تسجيله في نظامنا منذ",
-  "and_it_is_under_review_please_check_purchase_invoice": "وهو تحت المراجعة، برجاء التحقق من فاتورة الشراء",
+  "and_it_is_under_review_please_check_purchase_invoice": "هذا الهاتف تحت المراجعة. يُرجى التحقق من فاتورة الشراء والعلبة.",
   "and_no_report_has_been_filed_yet": "غير مقدم به بلاغ بانه مفقود" // مفتاح الترجمة الجديد
   , "this_phone_registration_has_been_rejected_due_to_incorrect_data": "تم رفض تسجيل هذا الهاتف بسبب وجود بيانات خاطئة",
   "imei_already_exists_data_prefilled": "رقم IMEI مسجل بالفعل، تم ملء بعض البيانات تلقائياً.",

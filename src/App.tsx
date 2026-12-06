@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React, { useEffect, Suspense, lazy } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { supabase } from './lib/supabase';
 import { Routes, Route, Navigate, useNavigate, useLocation, Link } from "react-router-dom";
@@ -87,6 +87,7 @@ const EditPhoneListing = lazy(() => import('./pages/EditPhoneListing'));
 const EditAccessoryListing = lazy(() => import('./pages/EditAccessoryListing'));
 const ProductDetails = lazy(() => import('./pages/ProductDetails'));
 const Favorites = lazy(() => import('./pages/Favorites'));
+const StoreReferralLanding = lazy(() => import('./pages/StoreReferralLanding'));
 
 import { toast } from "@/hooks/use-toast";
 
@@ -97,6 +98,7 @@ declare global {
 }
 
 const queryClient = new QueryClient();
+const StoreReferral = registerPlugin<{ getInstallReferrer: () => Promise<{ referrer?: string }> }>('StoreReferral');
 
 // =================================================================
 // ⭐ الزر العائم لإنشاء الإعلانات - تم نقله هنا ليكون ثابتاً
@@ -141,6 +143,16 @@ const AppCore = () => {
   }, [user, needsProfileCompletion, location.pathname, navigate]);
 
   useEffect(() => {
+    const sessionExpired = localStorage.getItem('session_expired_redirect') === 'true';
+    if (!user && sessionExpired && location.pathname !== '/login') {
+      navigate('/login', {
+        replace: true,
+        state: { returnTo: location.pathname, returnState: location.state, sessionExpired: true }
+      });
+    }
+  }, [user, location.pathname, location.state, navigate]);
+
+  useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     let active = true;
 
@@ -149,6 +161,19 @@ const AppCore = () => {
     }).catch((error) => {
       console.warn('Could not determine app launch URL:', error);
       if (active) navigate('/', { replace: true });
+    });
+
+    void StoreReferral.getInstallReferrer().then((result) => {
+      if (!active) return;
+      const referrer = String(result?.referrer || '');
+      const params = new URLSearchParams(referrer);
+      const code = params.get('store_code') || '';
+      if (code) {
+        localStorage.setItem('imei_safe_store_referral', code);
+        navigate('/register-phone', { replace: true });
+      }
+    }).catch((error) => {
+      console.warn('Could not read Google Play install referrer:', error);
     });
 
     return () => { active = false; };
@@ -165,6 +190,19 @@ const AppCore = () => {
         try {
           const url = new URL(urlString);
           const { pathname, hash } = url;
+
+          const referralMatch = pathname.match(/^\/ref\/([^/?#]+)/);
+          const customReferralCode = url.protocol === 'myapp:' && url.host === 'ref'
+            ? pathname.replace(/^\/+/, '').split('/')[0]
+            : null;
+          const referralCode = decodeURIComponent(
+            String(referralMatch?.[1] || customReferralCode || '')
+          ).trim();
+          if (referralCode) {
+            localStorage.setItem('imei_safe_store_referral', referralCode);
+            navigate('/register-phone', { replace: true });
+            return;
+          }
 
           // معالجة myapp://my-ads
           if (url.protocol === 'myapp:') {
@@ -458,6 +496,7 @@ const AppCore = () => {
             <Route path="/BusinessTransfersell" element={<AuthGuard><BusinessTransferSell /></AuthGuard>} />
             <Route path="/phone-found/:imei" element={<PhoneFound />} />
             <Route path="/phone-found" element={<PhoneFound />} />
+            <Route path="/ref/:code" element={<StoreReferralLanding />} />
             <Route path="/found/:qrToken" element={<FoundByQrToken />} />
             <Route path="/phone-card/:id" element={<AuthGuard><RecoveryCard /></AuthGuard>} />
             <Route path="/recovery-cards" element={<AuthGuard><RecoveryCards /></AuthGuard>} />

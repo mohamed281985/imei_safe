@@ -489,30 +489,53 @@ const WelcomeSearch: React.FC = () => {
     }
   };
 
+  const isKnownRegisteredPhone = Boolean(registeredPhoneDetails || guestPhoneRegistered);
+  const isPhoneRegistrationPending = registeredPhoneDetails?.status === 'pending';
+  const isPhoneRegistrationRejected = registeredPhoneDetails?.status === 'rejected';
+  const noReportCardTone = !isKnownRegisteredPhone
+    ? 'unregistered'
+    : isPhoneRegistrationPending
+      ? 'pending'
+      : isPhoneRegistrationRejected
+        ? 'rejected'
+        : 'safe';
+
   return (
-    <PageContainer fullWidth={searchResult !== null}>
+    <PageContainer fullWidth={searchResult !== null} clearBackground={searchResult !== null}>
       <AppNavbar />
       {searchResult === null && <PageAdvertisement pageName="welcomesearch" />}
 
-      <div className={`min-h-screen bg-slate-50 pb-6 ${searchResult !== null ? 'w-full' : ''}`}>
+      <div className={`min-h-screen pb-6 ${searchResult !== null ? 'bg-[#eef6ff]' : 'bg-slate-50'} ${searchResult !== null ? 'w-full' : ''}`}>
         <div className={`container mx-auto px-2 py-6 ${searchResult !== null ? 'max-w-none' : 'max-w-4xl'}`}>
           {/* Header Section */}
-          <div
-            className="mb-4 flex items-center pt-3"
-            style={{
-              background: 'linear-gradient(to top, #053060 0%, #0a4d8c 100%)',
-              padding: '0.3rem',
-              borderRadius: '1rem',
-              marginTop: '1rem',
-            }}
-          >
-            <BackButton to="/dashboard" className="mr-4" />
-            <div className="flex-1 text-center">
-              <h1 className="text-2xl font-bold text-white">
-                {t('search_imei')}
+          {searchResult !== null ? (
+            <section className="relative mx-auto mb-8 max-w-4xl px-12 pt-5 text-center" dir="rtl">
+              <BackButton to="/dashboard" className="absolute left-0 top-5 shadow-md" />
+              <h1 className="text-3xl font-black leading-tight text-slate-900 sm:text-5xl">
+                {t('search_result_safety_title')}
               </h1>
+              <p className="mt-3 text-base leading-relaxed text-slate-500 sm:text-2xl">
+                {t('search_result_safety_subtitle')}
+              </p>
+            </section>
+          ) : (
+            <div
+              className="mb-4 flex items-center pt-3"
+              style={{
+                background: 'linear-gradient(to top, #053060 0%, #0a4d8c 100%)',
+                padding: '0.3rem',
+                borderRadius: '1rem',
+                marginTop: '1rem',
+              }}
+            >
+              <BackButton to="/dashboard" className="mr-4" />
+              <div className="flex-1 text-center">
+                <h1 className="text-2xl font-bold text-white">
+                  {t('search_imei')}
+                </h1>
+              </div>
             </div>
-          </div>
+          )}
 
           {!user && guestSearchRemaining !== null && (
             <div className="mb-4 rounded-md border border-orange-200 bg-orange-50 px-4 py-3 text-center text-sm font-medium text-orange-900" role="status">
@@ -521,7 +544,7 @@ const WelcomeSearch: React.FC = () => {
           )}
 
           {/* Search Card */}
-          {searchResult !== 'found' && (
+          {searchResult === null && (
             <div className="rounded-[28px] border-2 border-blue-300 bg-gradient-to-br from-blue-100 via-white to-cyan-100 p-5 shadow-lg mb-8">
               <div className="mb-6 text-center">
                 <h2 className="text-2xl font-bold text-blue-600 mb-2">
@@ -591,22 +614,31 @@ const WelcomeSearch: React.FC = () => {
           {searchResult !== null && (
             <div className="space-y-6">
 
+              {searchResult === 'found' && foundReportStatus === 'active' && (
+                <section className="mx-auto flex w-full max-w-3xl flex-col items-center rounded-[2rem] border-2 border-rose-200 bg-[#fff6f1] px-6 py-10 text-center shadow-[0_18px_40px_rgba(15,23,42,0.12)] sm:px-12 sm:py-14" dir="rtl" aria-live="polite">
+                  <div className="mb-7 flex size-28 items-center justify-center rounded-[1.75rem] bg-rose-100 text-red-600 shadow-[0_10px_24px_rgba(127,29,29,0.12)]">
+                    <AlertTriangle size={52} strokeWidth={2.5} aria-hidden="true" />
+                  </div>
+                  <h2 className="max-w-2xl text-3xl font-black leading-tight text-red-700 sm:text-5xl">
+                    {t('search_result_reported_lost_title')}
+                  </h2>
+                  <p className="mt-7 max-w-xl text-lg leading-relaxed text-slate-600 sm:text-2xl">
+                    {t('search_result_contact_owner_now')}
+                  </p>
+                </section>
+              )}
+
               {/* Found Phone Card */}
               {searchResult === 'found' && foundReportStatus && (
-                <div className={`bg-white rounded-2xl shadow-lg overflow-hidden border ${foundReportStatus === 'resolved' ? 'border-green-100' : 'border-red-100'}`}>
-                  {/* Header */}
-                  <div className={`pt-6 pb-4 px-6 flex flex-col items-center ${foundReportStatus === 'resolved' ? 'bg-green-600' : 'bg-red-600'}`}>
-                    <div className={`${foundReportStatus === 'resolved' ? 'bg-green-400' : 'bg-red-400'} p-4 rounded-full mb-3`}>
-                      {foundReportStatus === 'resolved' ? (
+                <div className={`mx-auto w-full max-w-3xl overflow-hidden rounded-2xl border bg-white shadow-lg ${foundReportStatus === 'resolved' ? 'border-green-100' : 'border-slate-200'}`}>
+                  {foundReportStatus === 'resolved' && (
+                    <div className="flex flex-col items-center bg-green-600 px-6 pb-4 pt-6">
+                      <div className="mb-3 rounded-full bg-green-400 p-4">
                         <CheckCircle size={32} className="text-green-600" />
-                      ) : (
-                        <AlertTriangle size={32} className="text-white" />
-                      )}
+                      </div>
+                      <h3 className="mb-1 text-2xl font-bold text-white">{t('phone_found')}</h3>
                     </div>
-                    <h3 className={`text-2xl font-bold mb-1 ${foundReportStatus === 'resolved' ? 'text-white' : 'text-white'}`}>
-                      {foundReportStatus === 'resolved' ? t('phone_found') : t('phone_lost')}
-                    </h3>
-                  </div>
+                  )}
 
                   {/* Details */}
                   <div className="p-4 bg-white">
@@ -617,8 +649,8 @@ const WelcomeSearch: React.FC = () => {
                           <Hash size={24} className="text-slate-600" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm text-slate-500 font-bold mb-1">IMEI</p>
-                          <p className="text-base font-bold text-blue-600 truncate">
+                          <p className="text-lg text-slate-500 font-bold mb-1">IMEI</p>
+                          <p className="text-xl font-bold text-blue-600 truncate">
                             {phoneId ? phoneId : 'N/A'}
                           </p>
                         </div>
@@ -630,8 +662,8 @@ const WelcomeSearch: React.FC = () => {
                           <AlertTriangle size={24} className="text-slate-600" />
                         </div>
                         <div className="flex-1">
-                          <p className="text-sm text-slate-500 font-bold mb-1">{t('report_status')}</p>
-                          <p className={`text-base font-bold ${foundReportStatus === 'resolved' ? 'text-green-600' : 'text-red-600'}`}>
+                          <p className="text-lg text-slate-500 font-bold mb-1">{t('report_status')}</p>
+                          <p className={`text-xl font-bold ${foundReportStatus === 'resolved' ? 'text-green-600' : 'text-red-600'}`}>
                             {foundReportStatus === 'resolved' ? t('resolved') : t('active')}
                           </p>
                         </div>
@@ -646,8 +678,8 @@ const WelcomeSearch: React.FC = () => {
                               <Clock size={24} className="text-slate-600" />
                             </div>
                             <div className="flex-1">
-                              <p className="text-sm text-slate-500 font-bold mb-1">{t('loss_time')}</p>
-                              <p className="text-base font-bold text-blue-600">
+                              <p className="text-lg text-slate-500 font-bold mb-1">{t('loss_time')}</p>
+                              <p className="text-xl font-bold text-blue-600">
                                 {new Date(lossTime).toLocaleTimeString(i18n.language === 'ar' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}
                               </p>
                             </div>
@@ -661,8 +693,8 @@ const WelcomeSearch: React.FC = () => {
                               <Clock size={24} className="text-slate-600" />
                             </div>
                             <div className="flex-1">
-                              <p className="text-sm text-slate-500 font-bold mb-1">{t('report_time')}</p>
-                              <p className="text-base font-bold text-blue-600">
+                              <p className="text-lg text-slate-500 font-bold mb-1">{t('report_time')}</p>
+                              <p className="text-xl font-bold text-blue-600">
                                 {new Date(foundReportDate).toLocaleTimeString(i18n.language === 'ar' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}
                               </p>
                             </div>
@@ -679,8 +711,8 @@ const WelcomeSearch: React.FC = () => {
                               <Calendar size={24} className="text-slate-600" />
                             </div>
                             <div className="flex-1">
-                              <p className="text-sm text-slate-500 font-bold mb-1">{t('loss_date')}</p>
-                              <p className="text-base font-bold text-blue-600">
+                              <p className="text-lg text-slate-500 font-bold mb-1">{t('loss_date')}</p>
+                              <p className="text-xl font-bold text-blue-600">
                                 {new Date(lossTime).toLocaleDateString(i18n.language === 'ar' ? 'ar-EG' : 'en-US')}
                               </p>
                             </div>
@@ -694,8 +726,8 @@ const WelcomeSearch: React.FC = () => {
                               <Calendar size={24} className="text-slate-600" />
                             </div>
                             <div className="flex-1">
-                              <p className="text-sm text-slate-500 font-bold mb-1">{t('report_date')}</p>
-                              <p className="text-base font-bold text-blue-600">
+                              <p className="text-lg text-slate-500 font-bold mb-1">{t('report_date')}</p>
+                              <p className="text-xl font-bold text-blue-600">
                                 {new Date(foundReportDate).toLocaleDateString(i18n.language === 'ar' ? 'ar-EG' : 'en-US')}
                               </p>
                             </div>
@@ -710,8 +742,8 @@ const WelcomeSearch: React.FC = () => {
                             <MapPin size={24} className="text-slate-600" />
                           </div>
                           <div className="flex-1">
-                            <p className="text-sm text-slate-500 font-bold mb-1">{t('loss_location')}</p>
-                            <p className="text-base font-bold text-blue-600">{lossLocation}</p>
+                            <p className="text-lg text-slate-500 font-bold mb-1">{t('loss_location')}</p>
+                            <p className="text-xl font-bold text-blue-600">{lossLocation}</p>
                           </div>
                         </div>
                       ) : null}
@@ -723,125 +755,101 @@ const WelcomeSearch: React.FC = () => {
 
               {/* Registered Phone Card */}
               {searchResult === 'not_found' && registeredPhoneDetails && (
-                <>
-                  {registeredPhoneDetails.status === 'transferred' || registeredPhoneDetails.status === 'sold' ? (
-                    <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-slate-100">
-                      <div className="bg-green-50 pt-6 pb-4 px-6 flex flex-col items-center">
-                        <div className="bg-green-100 p-4 rounded-full mb-3">
-                          <ShieldCheck size={32} className="text-green-600" />
-                        </div>
-                        <h3 className="text-xl font-bold text-center mb-2 text-blue-600">
-                          {t('this_phone_is_registered_in_our_system_since')}{' '}
-                          {formatDateTime(registeredPhoneDetails.registration_date) || t('not_available')}{' '}
-                          {t('and_no_report_has_been_filed_yet')}
-                        </h3>
-                      </div>
-
-                      {/* Phone Image - تم تعديل هذا القسم لتقليل ارتفاع الصورة */}
-                      {registeredPhoneDetails.phone_image_url && (
-                        <div className="p-3 flex flex-col items-center">
-                          <p className="text-blue-600 font-bold mb-2">{t('phone_image_label')}</p>
-                          <img
-                            src={registeredPhoneDetails.phone_image_url}
-                            alt={t('phone_image_label')}
-                            className="w-full max-w-xs h-32 object-contain rounded-xl border-2 border-slate-200 shadow-sm"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect fill=%22%23ddd%22 width=%22100%22 height=%22100%22/%3E%3Crect x=%225%22 y=%225%22 width=%2290%22 height=%2290%22 fill=%22%23eee%22/%3E%3Ctext x=%2250%22 y=%2250%22 text-anchor=%22middle%22 dy=%22.3em%22 font-family=%22sans-serif%22 font-size=%2214%22 fill=%22%23999%22%3ENo Image%3C/text%3E%3C/svg%3E';
-                            }}
-                          />
-                        </div>
-                      )}
-
-                      {/* Phone Type */}
-                      {registeredPhoneDetails.phone_type && (
-                        <div className="px-6 pb-6 text-center">
-                          <p className="text-blue-600 font-bold">{t('phone_type_label')}: <span className="font-normal">{registeredPhoneDetails.phone_type}</span></p>
-                        </div>
+                <section
+                  className={`mx-auto flex w-full max-w-3xl flex-col items-center overflow-hidden rounded-[2rem] border-2 text-center shadow-[0_18px_40px_rgba(15,23,42,0.12)] ${
+                    noReportCardTone === 'safe'
+                      ? 'border-emerald-200 bg-[#effcf4]'
+                      : noReportCardTone === 'pending'
+                        ? 'border-amber-200 bg-[#fffaf0]'
+                        : 'border-rose-200 bg-[#fff6f1]'
+                  }`}
+                  dir="rtl"
+                  aria-live="polite"
+                >
+                  <div className="flex w-full flex-col items-center px-6 py-10 sm:px-12 sm:py-14">
+                    <div className={`mb-7 flex size-28 items-center justify-center rounded-[1.75rem] shadow-[0_10px_24px_rgba(15,23,42,0.1)] ${
+                      noReportCardTone === 'safe'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : noReportCardTone === 'pending'
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-rose-100 text-rose-700'
+                    }`}>
+                      {noReportCardTone === 'safe' ? (
+                        <ShieldCheck size={52} strokeWidth={2.5} aria-hidden="true" />
+                      ) : noReportCardTone === 'pending' ? (
+                        <AlertTriangle size={52} strokeWidth={2.5} aria-hidden="true" />
+                      ) : (
+                        <XCircle size={52} strokeWidth={2.5} aria-hidden="true" />
                       )}
                     </div>
-                  ) : registeredPhoneDetails.status === 'pending' ? (
-                    <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-slate-100">
-                      <div className="bg-yellow-50 pt-6 pb-4 px-6 flex flex-col items-center">
-                        <div className="bg-yellow-100 p-4 rounded-full mb-3">
-                          <AlertTriangle size={32} className="text-yellow-600" />
-                        </div>
-                        <h3 className="text-xl font-bold text-center mb-2 text-blue-600">
-                          {t('this_phone_is_registered_in_our_system_since')}{' '}
-                          {formatDateTime(registeredPhoneDetails.registration_date) || t('not_available')}{' '}
-                          {t('and_it_is_under_review_please_check_purchase_invoice')}
-                        </h3>
-                      </div>
-
-                      {/* Phone Image - تم تعديل هذا القسم لتقليل ارتفاع الصورة */}
-                      {registeredPhoneDetails.phone_image_url && (
-                        <div className="p-3 flex flex-col items-center">
-                          <p className="text-blue-600 font-bold mb-2">{t('phone_image_label')}</p>
-                          <img
-                            src={registeredPhoneDetails.phone_image_url}
-                            alt={t('phone_image_label')}
-                            className="w-full max-w-xs h-32 object-contain rounded-xl border-2 border-slate-200 shadow-sm"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect fill=%22%23ddd%22 width=%22100%22 height=%22100%22/%3E%3Ctext x=%2250%22 y=%2250%22 text-anchor=%22middle%22 dy=%22.3em%22 font-family=%22sans-serif%22 font-size=%2214%22 fill=%22%23999%22%3ENo Image%3C/text%3E%3C/svg%3E';
-                            }}
-                          />
-                        </div>
-                      )}
-
-                      {/* Phone Type */}
-                      {registeredPhoneDetails.phone_type && (
-                        <div className="px-6 pb-6 text-center">
-                          <p className="text-blue-600 font-bold">{t('phone_type_label')}: <span className="font-normal">{registeredPhoneDetails.phone_type}</span></p>
-                        </div>
-                      )}
+                    <h2 className={`max-w-2xl text-3xl font-black leading-tight sm:text-5xl ${
+                      noReportCardTone === 'safe'
+                        ? 'text-emerald-700'
+                        : noReportCardTone === 'pending'
+                          ? 'text-amber-800'
+                          : 'text-rose-700'
+                    }`}>
+                      {noReportCardTone === 'pending'
+                        ? t('and_it_is_under_review_please_check_purchase_invoice')
+                        : noReportCardTone === 'rejected'
+                          ? t('this_phone_registration_has_been_rejected_due_to_incorrect_data')
+                          : t('search_result_no_report_title')}
+                    </h2>
+                    {noReportCardTone === 'safe' && (
+                      <>
+                        <p className="mt-7 max-w-xl text-lg leading-relaxed text-slate-600 sm:text-2xl">
+                          {t('search_result_no_report_message')}
+                        </p>
+                        {registeredPhoneDetails.registration_date && (
+                          <p className="mt-4 text-lg font-bold leading-relaxed text-black sm:text-xl">
+                            {t('this_phone_is_registered_in_our_system_since')}{' '}
+                            {formatDateTime(registeredPhoneDetails.registration_date)}
+                          </p>
+                        )}
+                      </>
+                    )}
+                    {noReportCardTone === 'pending' && registeredPhoneDetails.registration_date && (
+                      <p className="mt-4 text-lg font-bold leading-relaxed text-black sm:text-xl">
+                        {t('this_phone_is_registered_in_our_system_since')}{' '}
+                        {formatDateTime(registeredPhoneDetails.registration_date)}
+                      </p>
+                    )}
+                    {noReportCardTone === 'unregistered' && (
+                      <p className="mt-7 max-w-xl text-lg leading-relaxed text-slate-600 sm:text-2xl">
+                        {t('search_result_not_registered_message')}
+                      </p>
+                    )}
+                    <div className={`mt-7 flex max-w-xl items-start gap-3 rounded-2xl border px-4 py-4 text-right text-base font-bold leading-relaxed sm:text-lg ${
+                      noReportCardTone === 'safe'
+                        ? 'border-emerald-200 bg-white/70 text-slate-700'
+                        : 'border-amber-200 bg-white/75 text-amber-950'
+                    }`}>
+                      <AlertTriangle className="mt-1 size-5 shrink-0 text-amber-600" aria-hidden="true" />
+                      <p>{t('search_result_check_other_imei')}</p>
                     </div>
-                  ) : registeredPhoneDetails.status === 'rejected' ? (
-                    <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-slate-100">
-                      <div className="bg-red-10 pt-6 pb-4 px-6 flex flex-col items-center">
-                        <div className="bg-red-100 p-4 rounded-full mb-3">
-                          <XCircle size={32} className="text-red-600" />
-                        </div>
-                        <h3 className="text-xl font-bold text-center mb-2 text-blue-600">
-                          {t('this_phone_registration_has_been_rejected_due_to_incorrect_data')}
-                        </h3>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-slate-100">
-                      <div className="bg-green-50 pt-6 pb-4 px-6 flex flex-col items-center">
-                        <div className="bg-green-100 p-4 rounded-full mb-3">
-                          <ShieldCheck size={32} className="text-green-600" />
-                        </div>
-                        <h3 className="text-xl font-bold text-center mb-2 text-blue-600">
-                          {t('this_phone_is_registered_in_our_system_since')}{' '}
-                          {formatDateTime(registeredPhoneDetails.registration_date) || t('not_available')}{' '}
-                          {t('and_no_report_has_been_filed_yet')}
-                        </h3>
-                      </div>
+                  </div>
 
-                      {/* Phone Image - تم تعديل هذا القسم لتقليل ارتفاع الصورة */}
-                      {registeredPhoneDetails.phone_image_url && (
-                        <div className="p-3 flex flex-col items-center">
-                          <p className="text-blue-600 font-bold mb-2">{t('phone_image_label')}</p>
-                          <img
-                            src={registeredPhoneDetails.phone_image_url}
-                            alt={t('phone_image_label')}
-                            className="w-full max-w-xs h-32 object-contain rounded-xl border-2 border-slate-200 shadow-sm"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect fill=%22%23ddd%22 width=%22100%22 height=%22100%22/%3E%3Ctext x=%2250%22 y=%2250%22 text-anchor=%22middle%22 dy=%22.3em%22 font-family=%22sans-serif%22 font-size=%2214%22 fill=%22%23999%22%3ENo Image%3C/text%3E%3C/svg%3E';
-                            }}
-                          />
-                        </div>
-                      )}
-
-                      {/* Phone Type */}
-                      {registeredPhoneDetails.phone_type && (
-                        <div className="px-6 pb-6 text-center">
-                          <p className="text-blue-600 font-bold">{t('phone_type_label')}: <span className="font-normal">{registeredPhoneDetails.phone_type}</span></p>
-                        </div>
-                      )}
+                  {registeredPhoneDetails.phone_image_url && (
+                    <div className={`w-full border-t p-4 ${noReportCardTone === 'safe' ? 'border-emerald-100' : noReportCardTone === 'pending' ? 'border-amber-100' : 'border-rose-100'}`}>
+                      <p className="mb-2 text-center font-bold text-slate-700">{t('phone_image_label')}</p>
+                      <img
+                        src={registeredPhoneDetails.phone_image_url}
+                        alt={t('phone_image_label')}
+                        className="mx-auto h-32 w-full max-w-xs rounded-xl border-2 border-slate-200 object-contain shadow-sm"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect fill=%22%23ddd%22 width=%22100%22 height=%22100%22/%3E%3Crect x=%225%22 y=%225%22 width=%2290%22 height=%2290%22 fill=%22%23eee%22/%3E%3Ctext x=%2250%22 y=%2250%22 text-anchor=%22middle%22 dy=%22.3em%22 font-family=%22sans-serif%22 font-size=%2214%22 fill=%22%23999%22%3ENo Image%3C/text%3E%3C/svg%3E';
+                        }}
+                      />
                     </div>
                   )}
-                </>
+                  {registeredPhoneDetails.phone_type && (
+                    <div className={`w-full border-t px-6 py-4 text-center ${noReportCardTone === 'safe' ? 'border-emerald-100' : noReportCardTone === 'pending' ? 'border-amber-100' : 'border-rose-100'}`}>
+                      <p className="font-bold text-slate-700">
+                        {t('phone_type_label')}: <span className="font-normal">{registeredPhoneDetails.phone_type}</span>
+                      </p>
+                    </div>
+                  )}
+                </section>
               )}
 
               {/* Report Image for Active Status */}
@@ -904,32 +912,57 @@ const WelcomeSearch: React.FC = () => {
 
               {/* Not Registered Phone */}
               {searchResult === 'not_found' && !registeredPhoneDetails && (
-                <section className="overflow-hidden rounded-xl border border-[#cfe3d3] border-r-[3px] border-r-[#4d8b61] bg-[#f1f8f1] shadow-sm" dir="rtl" aria-live="polite">
-                  <div className="flex items-start gap-4 p-5 sm:p-6">
-                    <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-[#e1f0e3] text-[#3d7650]">
-                      <Smartphone className="size-5" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 flex-1 text-right">
-                      <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-slate-500">نتيجة البحث</span>
-                        <span className="rounded-md bg-[#e1f0e3] px-2 py-1 text-xs font-semibold text-[#3d7650]">
-                          {!user && guestPhoneRegistered ? 'مسجل بالنظام' : 'غير مسجل'}
-                        </span>
-                      </div>
-                      <h3 className="text-lg font-bold leading-7 text-[#17324a] sm:text-xl">
-                        {!user && guestPhoneRegistered ? 'الهاتف مسجل لدينا' : 'الهاتف غير مسجل'}
-                      </h3>
-                      <p className="mt-1 text-sm leading-6 text-slate-600 sm:text-base">
-                        {!user && guestPhoneRegistered
-                          ? 'سجّل الدخول للاطلاع على المعلومات المرتبطة بهذا الهاتف.'
-                          : 'لم نعثر على هذا الرقم في قاعدة بيانات الأجهزة.'}
-                      </p>
-                    </div>
+                <section
+                  className={`mx-auto flex w-full max-w-3xl flex-col items-center rounded-[2rem] border-2 px-6 py-10 text-center shadow-[0_18px_40px_rgba(15,23,42,0.12)] sm:px-12 sm:py-14 ${
+                    isKnownRegisteredPhone
+                      ? 'border-emerald-200 bg-[#effcf4]'
+                      : 'border-amber-200 bg-[#fffaf0]'
+                  }`}
+                  dir="rtl"
+                  aria-live="polite"
+                >
+                  <div className={`mb-7 flex size-28 items-center justify-center rounded-[1.75rem] shadow-[0_10px_24px_rgba(15,23,42,0.1)] ${
+                    isKnownRegisteredPhone
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-amber-100 text-amber-700'
+                  }`}>
+                    {isKnownRegisteredPhone
+                      ? <ShieldCheck size={52} strokeWidth={2.5} aria-hidden="true" />
+                      : <Smartphone size={52} strokeWidth={2.5} aria-hidden="true" />}
+                  </div>
+                  <h2 className={`max-w-2xl text-3xl font-black leading-tight sm:text-5xl ${
+                    isKnownRegisteredPhone ? 'text-emerald-700' : 'text-amber-800'
+                  }`}>
+                    {isKnownRegisteredPhone
+                      ? t('search_result_no_report_title')
+                      : t('search_result_not_registered_title')}
+                  </h2>
+                  <p className="mt-7 max-w-xl text-lg leading-relaxed text-slate-600 sm:text-2xl">
+                    {isKnownRegisteredPhone
+                      ? t('search_result_no_report_message')
+                      : t('search_result_not_registered_message')}
+                  </p>
+                  {!user && isKnownRegisteredPhone && (
+                    <p className="mt-3 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
+                      {t('search_result_guest_registered_message')}
+                    </p>
+                  )}
+                  <div className={`mt-7 flex max-w-xl items-start gap-3 rounded-2xl border px-4 py-4 text-right text-base font-bold leading-relaxed sm:text-lg ${
+                    isKnownRegisteredPhone
+                      ? 'border-emerald-200 bg-white/70 text-slate-700'
+                      : 'border-amber-200 bg-white/75 text-amber-950'
+                  }`}>
+                    <AlertTriangle className="mt-1 size-5 shrink-0 text-amber-600" aria-hidden="true" />
+                    <p>{t('search_result_check_other_imei')}</p>
                   </div>
                   {phoneId && (
-                    <div className="flex items-center justify-between gap-4 border-t border-[#dcebdd] bg-[#eaf4eb] px-5 py-3 text-sm sm:px-6" dir="rtl">
-                      <span className="font-medium text-slate-500">رقم IMEI</span>
-                      <span className="font-mono font-semibold tracking-normal text-[#263d50]" dir="ltr">{phoneId}</span>
+                    <div className={`mt-7 flex w-full max-w-xl items-center justify-between gap-4 rounded-xl border px-5 py-3 text-sm sm:text-base ${
+                      isKnownRegisteredPhone
+                        ? 'border-emerald-200 bg-white/60'
+                        : 'border-amber-200 bg-white/60'
+                    }`} dir="rtl">
+                      <span className="font-bold text-slate-600">IMEI</span>
+                      <span className="font-mono font-bold tracking-normal text-slate-800" dir="ltr">{phoneId}</span>
                     </div>
                   )}
                 </section>

@@ -1404,9 +1404,19 @@ const getImeiHash = (imei) => {
 
       if (error) throw error;
 
-      if (status === 'transferred') {
+      if (['transferred', 'sold', 'rejected', 'deleted'].includes(status)) {
         for (const phone of data || []) {
           await deactivateSaleListings(phone);
+          try {
+            await supabase.rpc('reverse_store_phone_referral', {
+              p_phone_registration_id: phone.id,
+              p_reason: status === 'rejected'
+                ? 'phone_registration_rejected'
+                : 'phone_sold_or_removed'
+            });
+          } catch (referralReversalError) {
+            console.error('Store referral reversal failed:', referralReversalError);
+          }
         }
       }
 

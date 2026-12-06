@@ -670,6 +670,7 @@ const RegisterPhone: React.FC = () => {
         review_date: null,
         status: 'pending',
         user_id: user?.id || null,
+        referralCode: String(localStorage.getItem('imei_safe_store_referral') || '').trim(),
       };
 
       const { data: { session } } = await supabase.auth.getSession();
@@ -688,6 +689,7 @@ const RegisterPhone: React.FC = () => {
       // التحقق من نجاح الاستجابة
       if (response.status >= 200 && response.status < 300) {
         // نجاح
+        localStorage.removeItem('imei_safe_store_referral');
         Object.values(previews).forEach(url => url && URL.revokeObjectURL(url));
         showToast('success', 'phone_registered_success_description');
         setTimeout(() => {

@@ -31,6 +31,7 @@ import { registerReportRoutes } from './routes/reportRoutes.js';
 import { registerBuyerInfoRoutes } from './routes/buyerInfoRoutes.js';
 import { registerAdminRoutes } from './routes/adminRoutes.js';
 import { registerQrRoutes } from './routes/qrRoutes.js';
+import { registerReferralRoutes } from './routes/referralRoutes.js';
 import { createOrRefreshRecoveryCard } from './utils/qrCardUtils.js';
 import { isImeiAllowed } from './utils/imeiValidator.js';
 import { getPromoQuotaCycle } from './utils/promoQuotaCycle.js';
@@ -7173,6 +7174,8 @@ const checkAuthBlocked = (key) => {
 app.post('/api/register-phone', verifyJwtToken, async (req, res) => {
   const phoneData = req.body;
   const userId = req.user.id;
+  const referralCode = String(phoneData?.referralCode || '').trim().slice(0, 128);
+  delete phoneData.referralCode;
   if (!isImeiAllowed(phoneData?.imei, req.user?.role)) {
     return res.status(400).json({ success: false, error: 'invalid_imei', message: 'Enter a valid 15-digit IMEI' });
   }
@@ -7388,12 +7391,34 @@ app.post('/api/register-phone', verifyJwtToken, async (req, res) => {
 
     const registeredId = insertedPhone?.id;
 
+    let referralReward = null;
+    if (referralCode && registeredId) {
+      try {
+        const { data: referralResult, error: referralError } = await supabase.rpc(
+          'complete_store_phone_referral',
+          {
+            p_user_id: userId,
+            p_phone_registration_id: registeredId,
+            p_referral_code: referralCode
+          }
+        );
+        if (referralError) throw referralError;
+        referralReward = referralResult;
+      } catch (referralError) {
+        console.error('Store referral reward failed after phone registration:', referralError);
+      }
+    }
+
     if (useBonusOnLimit && limitCheck.currentUsage >= limitCheck.limit) {
       const bonusResult = await checkRegisterLimit(req.user.id, true);
       if (!bonusResult.canRegister) {
         console.error('Failed to consume bonus after successful registration:', bonusResult);
         try {
           if (registeredId) {
+            await supabase.rpc('reverse_store_phone_referral', {
+              p_phone_registration_id: registeredId,
+              p_reason: 'phone_registration_rolled_back'
+            });
             await supabase.from('registered_phones').delete().eq('id', registeredId);
           }
         } catch (deleteError) {
@@ -7480,7 +7505,7 @@ app.post('/api/register-phone', verifyJwtToken, async (req, res) => {
       console.error('Register-phone notification error:', notifErr);
     }
 
-    res.json({ success: true, data, recoveryCard });
+    res.json({ success: true, data, recoveryCard, referralReward });
   } catch (error) {
     console.error('Error registering phone:', error);
     return sendError(res, 500, 'حدث خطأ في الخادم', error);
@@ -8227,6 +8252,13 @@ registerQrRoutes({
   encryptAES,
   logAudit,
   sendFCMNotificationV1
+});
+
+registerReferralRoutes({
+  app,
+  supabase,
+  verifyJwtToken,
+  sendError
 });
 
 // مسار للحصول على بيانات المشتري
