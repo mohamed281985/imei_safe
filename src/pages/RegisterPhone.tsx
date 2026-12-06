@@ -696,6 +696,23 @@ const RegisterPhone: React.FC = () => {
         }
         Object.values(previews).forEach(url => url && URL.revokeObjectURL(url));
         if (referralCode && referralReward?.success !== true) {
+          const phoneId = Number(response.data?.data?.id);
+          if (Number.isInteger(phoneId) && phoneId > 0) {
+            try {
+              const retryResponse = await axiosInstance.post('/api/store-referral/retry', {
+                phoneRegistrationId: phoneId,
+                referralCode
+              });
+              if (retryResponse.data?.success === true) {
+                localStorage.removeItem('imei_safe_store_referral');
+                showToast('success', 'phone_registered_success_description');
+                setTimeout(() => navigate('/dashboard'), 3000);
+                return;
+              }
+            } catch (retryError) {
+              console.error('Store referral immediate retry failed:', retryError);
+            }
+          }
           toast({
             title: t('success'),
             description: 'تم تسجيل الهاتف، لكن تعذر إضافة نقاط الإحالة. احتفظ برمز الإحالة وأعد المحاولة بعد التواصل مع الدعم.',

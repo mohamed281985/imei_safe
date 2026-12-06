@@ -26,7 +26,7 @@ create table if not exists public.store_referral_rewards (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
   user_id uuid not null references public.users(id) on delete cascade,
-  phone_registration_id uuid not null,
+  phone_registration_id bigint not null,
   referral_code text not null,
   points integer not null check (points > 0),
   status text not null default 'active'
@@ -88,7 +88,7 @@ grant execute on function public.ensure_store_referral_code(uuid) to service_rol
 
 create or replace function public.complete_store_phone_referral(
   p_user_id uuid,
-  p_phone_registration_id uuid,
+  p_phone_registration_id bigint,
   p_referral_code text
 )
 returns jsonb
@@ -192,11 +192,11 @@ begin
 end;
 $$;
 
-revoke all on function public.complete_store_phone_referral(uuid, uuid, text) from public, anon, authenticated;
-grant execute on function public.complete_store_phone_referral(uuid, uuid, text) to service_role;
+revoke all on function public.complete_store_phone_referral(uuid, bigint, text) from public, anon, authenticated;
+grant execute on function public.complete_store_phone_referral(uuid, bigint, text) to service_role;
 
 create or replace function public.reverse_store_phone_referral(
-  p_phone_registration_id uuid,
+  p_phone_registration_id bigint,
   p_reason text default 'phone_sold_or_removed'
 )
 returns jsonb
@@ -245,11 +245,11 @@ begin
 end;
 $$;
 
-revoke all on function public.reverse_store_phone_referral(uuid, text) from public, anon, authenticated;
-grant execute on function public.reverse_store_phone_referral(uuid, text) to service_role;
+revoke all on function public.reverse_store_phone_referral(bigint, text) from public, anon, authenticated;
+grant execute on function public.reverse_store_phone_referral(bigint, text) to service_role;
 
 create or replace function public.reverse_store_phone_referral_trigger(
-  p_phone_registration_id uuid,
+  p_phone_registration_id bigint,
   p_reason text
 )
 returns void
@@ -284,7 +284,7 @@ begin
 end;
 $$;
 
-revoke all on function public.reverse_store_phone_referral_trigger(uuid, text) from public, anon, authenticated;
+revoke all on function public.reverse_store_phone_referral_trigger(bigint, text) from public, anon, authenticated;
 
 create or replace function public.handle_registered_phone_referral_reversal()
 returns trigger

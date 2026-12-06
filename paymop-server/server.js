@@ -7171,6 +7171,63 @@ const checkAuthBlocked = (key) => {
   }
 };
 
+app.post('/api/store-referral/retry', verifyJwtToken, async (req, res) => {
+  const phoneRegistrationId = Number(req.body?.phoneRegistrationId);
+  const referralCode = String(req.body?.referralCode || '').trim().slice(0, 128);
+
+  if (!Number.isInteger(phoneRegistrationId) || phoneRegistrationId <= 0) {
+    return res.status(400).json({ success: false, error: 'invalid_phone_registration_id' });
+  }
+  if (!referralCode) {
+    return res.status(400).json({ success: false, error: 'missing_referral_code' });
+  }
+
+  const { data: phone, error: phoneError } = await supabase
+    .from('registered_phones')
+    .select('id, user_id')
+    .eq('id', phoneRegistrationId)
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+
+  if (phoneError) {
+    console.error('Store referral retry could not verify phone:', phoneError);
+    return sendError(res, 500, 'تعذر التحقق من الهاتف للإحالة', phoneError);
+  }
+  if (!phone) {
+    return res.status(404).json({ success: false, error: 'phone_not_found' });
+  }
+
+  const { data: referralResult, error: referralError } = await supabase.rpc(
+    'complete_store_phone_referral',
+    {
+      p_user_id: req.user.id,
+      p_phone_registration_id: phoneRegistrationId,
+      p_referral_code: referralCode
+    }
+  );
+
+  if (referralError) {
+    console.error('Store referral retry failed:', {
+      phoneRegistrationId,
+      error: referralError
+    });
+    return sendError(res, 500, 'تعذر إضافة نقاط الإحالة', referralError);
+  }
+
+  if (referralResult?.success !== true) {
+    return res.json({
+      success: false,
+      reason: referralResult?.reason || 'unknown',
+      referralReward: referralResult
+    });
+  }
+
+  return res.json({
+    success: true,
+    referralReward: referralResult
+  });
+});
+
 app.post('/api/register-phone', verifyJwtToken, async (req, res) => {
   const phoneData = req.body;
   const userId = req.user.id;
