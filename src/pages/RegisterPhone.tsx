@@ -689,9 +689,21 @@ const RegisterPhone: React.FC = () => {
       // التحقق من نجاح الاستجابة
       if (response.status >= 200 && response.status < 300) {
         // نجاح
-        localStorage.removeItem('imei_safe_store_referral');
+        const referralCode = String(phoneData.referralCode || '').trim();
+        const referralReward = response.data?.referralReward;
+        if (!referralCode || referralReward?.success === true) {
+          localStorage.removeItem('imei_safe_store_referral');
+        }
         Object.values(previews).forEach(url => url && URL.revokeObjectURL(url));
-        showToast('success', 'phone_registered_success_description');
+        if (referralCode && referralReward?.success !== true) {
+          toast({
+            title: t('success'),
+            description: 'تم تسجيل الهاتف، لكن تعذر إضافة نقاط الإحالة. احتفظ برمز الإحالة وأعد المحاولة بعد التواصل مع الدعم.',
+            variant: 'destructive'
+          });
+        } else {
+          showToast('success', 'phone_registered_success_description');
+        }
         setTimeout(() => {
           navigate('/dashboard');
         }, 3000);

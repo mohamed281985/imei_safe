@@ -153,6 +153,14 @@ const AppCore = () => {
   }, [user, location.pathname, location.state, navigate]);
 
   useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const referralCode = String(params.get('ref') || params.get('store_code') || '').trim();
+    if (referralCode) {
+      localStorage.setItem('imei_safe_store_referral', referralCode);
+    }
+  }, [location.search]);
+
+  useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     let active = true;
 
@@ -196,7 +204,7 @@ const AppCore = () => {
             ? pathname.replace(/^\/+/, '').split('/')[0]
             : null;
           const referralCode = decodeURIComponent(
-            String(referralMatch?.[1] || customReferralCode || '')
+            String(referralMatch?.[1] || customReferralCode || url.searchParams.get('ref') || url.searchParams.get('store_code') || '')
           ).trim();
           if (referralCode) {
             localStorage.setItem('imei_safe_store_referral', referralCode);

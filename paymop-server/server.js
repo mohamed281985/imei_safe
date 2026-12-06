@@ -7404,8 +7404,15 @@ app.post('/api/register-phone', verifyJwtToken, async (req, res) => {
         );
         if (referralError) throw referralError;
         referralReward = referralResult;
+        if (referralResult?.success !== true) {
+          console.warn('Store referral reward was not issued:', {
+            phoneRegistrationId: registeredId,
+            reason: referralResult?.reason || 'unknown'
+          });
+        }
       } catch (referralError) {
         console.error('Store referral reward failed after phone registration:', referralError);
+        referralReward = { success: false, reason: 'reward_processing_failed' };
       }
     }
 

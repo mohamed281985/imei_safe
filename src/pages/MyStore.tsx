@@ -95,8 +95,9 @@ const MyStore: React.FC = () => {
     }
 
     let active = true;
-    const landingUrl = `https://app.imeisafe.me/ref/${encodeURIComponent(storeReferralCode)}`;
-    QRCode.toDataURL(landingUrl, {
+    const landingUrl = new URL('https://app.imeisafe.me/');
+    landingUrl.searchParams.set('ref', storeReferralCode);
+    QRCode.toDataURL(landingUrl.toString(), {
       errorCorrectionLevel: 'H',
       width: 1024,
       margin: 4,
