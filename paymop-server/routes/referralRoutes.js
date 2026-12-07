@@ -12,7 +12,7 @@ const getStoreLogoUrl = (supabase, business) => {
   return supabase.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl || null;
 };
 
-export function registerReferralRoutes({ app, supabase, verifyJwtToken, sendError }) {
+export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtToken, csrfProtection, paymentLimiter, rateLimitMiddleware, encryptFieldForStorage, sendError }) {
   app.get('/api/business/store-logo', verifyJwtToken, async (req, res) => {
     try {
       const { data: business, error } = await supabase
@@ -195,6 +195,193 @@ export function registerReferralRoutes({ app, supabase, verifyJwtToken, sendErro
     } catch (error) {
       console.error('/api/business/referral-info error:', error);
       return sendError(res, 500, 'تعذر تحميل بيانات إحالة المحل', error);
+    }
+  });
+
+  app.get('/api/business/referral-ad-prices', verifyJwtToken, async (req, res) => {
+    try {
+      if (!String(req.user?.role || '').toLowerCase().includes('business')) {
+        return res.status(403).json({ success: false, error: 'business_account_required' });
+      }
+
+      const { data: business, error: businessError } = await supabase
+        .from('businesses')
+        .select('id')
+        .eq('user_id', req.user.id)
+        .maybeSingle();
+      if (businessError) throw businessError;
+      if (!business) return res.status(404).json({ success: false, error: 'business_not_found' });
+
+      const [{ data: prices, error: pricesError }, { data: balance, error: balanceError }] = await Promise.all([
+        supabase
+          .from('business_referral_ad_prices')
+          .select('duration_days, points_cost, is_active')
+          .order('duration_days', { ascending: true }),
+        supabase
+          .from('business_points')
+          .select('points')
+          .eq('business_id', business.id)
+          .maybeSingle(),
+      ]);
+      if (pricesError) throw pricesError;
+      if (balanceError) throw balanceError;
+
+      return res.json({
+        success: true,
+        points: Number(balance?.points) || 0,
+        prices: prices || [],
+      });
+    } catch (error) {
+      console.error('/api/business/referral-ad-prices error:', error);
+      return sendError(res, 500, 'تعذر تحميل أسعار إعلان النقاط', error);
+    }
+  });
+
+  app.post(
+    '/api/business/referral-ad-publish',
+    verifyJwtToken,
+    paymentLimiter,
+    rateLimitMiddleware({ windowMs: 15 * 60 * 1000, max: 5 }),
+    csrfProtection,
+    async (req, res) => {
+      try {
+        const userId = req.user?.id;
+        if (!userId || !String(req.user?.role || '').toLowerCase().includes('business')) {
+          return res.status(403).json({ success: false, error: 'business_account_required' });
+        }
+
+        const requestId = String(req.body?.requestId || '');
+        const durationDays = Number(req.body?.durationDays);
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+          return res.status(400).json({ success: false, error: 'invalid_request_id' });
+        }
+        if (![3, 7, 15].includes(durationDays)) {
+          return res.status(400).json({ success: false, error: 'invalid_ad_duration' });
+        }
+
+        const imageUrl = String(req.body?.imageUrl || '');
+        let parsedImageUrl;
+        try {
+          parsedImageUrl = new URL(imageUrl);
+        } catch {
+          return res.status(400).json({ success: false, error: 'invalid_ad_image' });
+        }
+
+        const supabaseOrigin = new URL(supabaseUrl).origin;
+        let imagePath;
+        try {
+          imagePath = decodeURIComponent(parsedImageUrl.pathname);
+        } catch {
+          return res.status(400).json({ success: false, error: 'invalid_ad_image' });
+        }
+        const ownedImagePrefix = `/storage/v1/object/public/advertisements/ads/${userId}/`;
+        if (parsedImageUrl.origin !== supabaseOrigin || !imagePath.startsWith(ownedImagePrefix) || imagePath.includes('..')) {
+          return res.status(400).json({ success: false, error: 'invalid_ad_image' });
+        }
+
+        const phone = String(req.body?.phone || '').replace(/[^\d+]/g, '');
+        if (!/^\+?\d{7,16}$/.test(phone)) {
+          return res.status(400).json({ success: false, error: 'invalid_phone' });
+        }
+        const countryCode = String(req.body?.countryCode || '').replace(/[^\d+]/g, '').slice(0, 5);
+        const latitude = req.body?.latitude == null ? null : Number(req.body.latitude);
+        const longitude = req.body?.longitude == null ? null : Number(req.body.longitude);
+        if ((latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90))
+          || (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180))) {
+          return res.status(400).json({ success: false, error: 'invalid_ad_location' });
+        }
+
+        const { data: business, error: businessError } = await supabase
+          .from('businesses')
+          .select('id, status')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (businessError) throw businessError;
+        if (!business || business.status !== 'approved') {
+          return res.status(403).json({ success: false, error: 'approved_business_required' });
+        }
+
+        const { data: result, error: redemptionError } = await supabase.rpc('publish_business_ad_with_referral_points', {
+          p_user_id: userId,
+          p_business_id: business.id,
+          p_request_id: requestId,
+          p_ad_data: {
+            duration_days: durationDays,
+            image_url: imageUrl,
+            whatsapp: req.body?.whatsapp === true,
+            latitude,
+            longitude,
+            phone: encryptFieldForStorage(phone),
+            country_code: countryCode,
+          },
+        });
+        if (redemptionError) throw redemptionError;
+
+        if (!result?.success) {
+          const status = result?.reason === 'insufficient_points' || result?.reason === 'duration_unavailable' ? 409 : 400;
+          const message = result?.reason === 'insufficient_points'
+            ? 'رصيد نقاط الإحالات غير كافٍ لهذه المدة'
+            : result?.reason === 'duration_unavailable'
+              ? 'الاستبدال بهذه المدة غير متاح حالياً'
+              : 'مدة الإعلان غير صالحة';
+          return res.status(status).json({ success: false, error: message, ...result });
+        }
+
+        return res.json({ success: true, ...result });
+      } catch (error) {
+        console.error('/api/business/referral-ad-publish error:', error);
+        return sendError(res, 500, 'تعذر نشر الإعلان بالنقاط', error);
+      }
+    }
+  );
+
+  app.get('/api/admin/referral-ad-prices', verifyJwtToken, async (req, res) => {
+    if (!String(req.user?.role || '').toLowerCase().includes('admin')) {
+      return res.status(403).json({ success: false, error: 'admin_required' });
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('business_referral_ad_prices')
+        .select('duration_days, points_cost, is_active, updated_at, updated_by')
+        .order('duration_days', { ascending: true });
+      if (error) throw error;
+      return res.json({ success: true, prices: data || [] });
+    } catch (error) {
+      console.error('/api/admin/referral-ad-prices GET error:', error);
+      return sendError(res, 500, 'تعذر تحميل أسعار إعلانات النقاط', error);
+    }
+  });
+
+  app.patch('/api/admin/referral-ad-prices/:durationDays', verifyJwtToken, csrfProtection, async (req, res) => {
+    if (!String(req.user?.role || '').toLowerCase().includes('admin')) {
+      return res.status(403).json({ success: false, error: 'admin_required' });
+    }
+
+    const durationDays = Number(req.params.durationDays);
+    const pointsCost = Number(req.body?.pointsCost);
+    const isActive = req.body?.isActive;
+    if (![3, 7, 15].includes(durationDays)
+      || !Number.isSafeInteger(pointsCost)
+      || pointsCost < 1
+      || pointsCost > 1000000
+      || typeof isActive !== 'boolean') {
+      return res.status(400).json({ success: false, error: 'invalid_referral_ad_price' });
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('business_referral_ad_prices')
+        .update({ points_cost: pointsCost, is_active: isActive, updated_at: new Date().toISOString(), updated_by: req.user.id })
+        .eq('duration_days', durationDays)
+        .select('duration_days, points_cost, is_active, updated_at, updated_by')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return res.status(404).json({ success: false, error: 'referral_ad_price_not_found' });
+      return res.json({ success: true, price: data });
+    } catch (error) {
+      console.error('/api/admin/referral-ad-prices PATCH error:', error);
+      return sendError(res, 500, 'تعذر تحديث سعر إعلان النقاط', error);
     }
   });
 

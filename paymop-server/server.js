@@ -1605,7 +1605,8 @@ const corsOptions = {
       callback(new Error('Not allowed by CORS'));
     }
   },
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key']
+  credentials: true,
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'x-api-key']
 };
 
 app.use(cors(corsOptions));
@@ -8333,7 +8334,12 @@ registerQrRoutes({
 registerReferralRoutes({
   app,
   supabase,
+  supabaseUrl: SUPABASE_URL,
   verifyJwtToken,
+  csrfProtection,
+  paymentLimiter,
+  rateLimitMiddleware,
+  encryptFieldForStorage,
   sendError
 });
 

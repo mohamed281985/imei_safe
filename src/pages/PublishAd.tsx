@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useGeolocated } from 'react-geolocated';
@@ -36,7 +36,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Label } from "@/components/ui/label"
 
 // Icons
-import { Upload, Store, Link as LinkIcon, CalendarDays, Send, MapPin, X, Phone, CreditCard, Wallet } from 'lucide-react';
+import { Upload, Store, Link as LinkIcon, CalendarDays, Send, MapPin, X, Phone, CreditCard, Wallet, Coins } from 'lucide-react';
 import PackageBadge from '@/components/PackageBadge';
 import { useScrollToTop } from '@/hooks/useScrollToTop';
 import AdImagePreviewModal from '../components/AdImagePreviewModal';
@@ -51,6 +51,7 @@ const PublishAd: React.FC = () => {
   const [showPreviewModal, setShowPreviewModal] = useState(false);
 
   const [searchParams] = useSearchParams();
+  const [useReferralPoints, setUseReferralPoints] = useState(() => searchParams.get('useReferralPoints') === '1');
   const [adId, setAdId] = useState<string | null>(null);
   const [adImage, setAdImage] = useState<File | null>(null);
   const [adImagePreview, setAdImagePreview] = useState<string | null>(null);
@@ -62,6 +63,11 @@ const PublishAd: React.FC = () => {
   const [adPrice, setAdPrice] = useState<number | null>(null);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [availableDurations, setAvailableDurations] = useState<string[]>([]);
+  const [referralAdPointCosts, setReferralAdPointCosts] = useState<Record<string, number>>({});
+  const [referralPointsBalance, setReferralPointsBalance] = useState<number | null>(null);
+  const [referralAdPricesLoading, setReferralAdPricesLoading] = useState(false);
+  const [referralAdPricesError, setReferralAdPricesError] = useState(false);
+  const referralPointsRequestId = useRef<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   // استخدام useRef لتتبع وضع التحديث
@@ -83,6 +89,7 @@ const PublishAd: React.FC = () => {
     return base; // 'gold' | 'silver' | 'free' | others
   }, [basePlanFromDB, user?.role]);
   const isPackageUser = basePlan === 'gold' || basePlan === 'silver';
+  const isBusinessAccount = String(normalizedRoleFromDB ?? user?.role ?? '').toLowerCase().includes('business');
 
   // Fetch authoritative role from `users` table to match PackageBadge behavior
   useEffect(() => {
@@ -319,14 +326,48 @@ const PublishAd: React.FC = () => {
 
   // API base (can be empty to use same-origin). Use Vite env when available.
   const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || '';
-  const api = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
+  const api = useCallback((path: string) => (API_BASE ? `${API_BASE}${path}` : path), [API_BASE]);
 
   // Replace hardcoded token usage
   const API_TOKEN = (import.meta as any).env?.VITE_API_TOKEN;
 
   const packageSlotPending = isPackageUser && (packageAdsRemaining === null || packageAdsRemaining > 0);
-  const payableAmount = packageSlotPending ? 0 : (prices[duration] || 0);
-  const requiresPayment = !packageSlotPending && payableAmount > 0;
+  const payableAmount = useReferralPoints || packageSlotPending ? 0 : (prices[duration] || 0);
+  const requiresPayment = !useReferralPoints && !packageSlotPending && payableAmount > 0;
+  const selectedReferralPointsCost = referralAdPointCosts[duration];
+
+  useEffect(() => {
+    if (!user?.id || !isBusinessAccount) return;
+    let active = true;
+    setReferralAdPricesLoading(true);
+    setReferralAdPricesError(false);
+    void axiosInstance.get(api('/api/business/referral-ad-prices'))
+      .then(({ data }) => {
+        if (!active) return;
+        if (!data?.success) {
+          setReferralAdPricesError(true);
+          return;
+        }
+        const costs = (Array.isArray(data.prices) ? data.prices : []).reduce((result: Record<string, number>, price: { duration_days?: number; points_cost?: number; is_active?: boolean }) => {
+          if (price.is_active && Number.isSafeInteger(Number(price.duration_days)) && Number(price.points_cost) > 0) {
+            result[String(price.duration_days)] = Number(price.points_cost);
+          }
+          return result;
+        }, {});
+        setReferralAdPointCosts(costs);
+        setReferralPointsBalance(Number(data.points) || 0);
+      })
+      .catch((error) => {
+        if (active) {
+          setReferralAdPricesError(true);
+          console.error('Failed to load referral ad prices:', error);
+        }
+      })
+      .finally(() => {
+        if (active) setReferralAdPricesLoading(false);
+      });
+    return () => { active = false; };
+  }, [api, isBusinessAccount, user?.id]);
 
   // Effect to check for an ad ID in the URL for editing
   useEffect(() => {
@@ -583,6 +624,17 @@ const PublishAd: React.FC = () => {
     e.preventDefault();
     const goToMyAdsAfterDelay = () => setTimeout(() => navigate('/myads'), 5000);
     let paymentWindow: Window | null = null;
+    if (useReferralPoints) {
+      if (!isBusinessAccount || !selectedReferralPointsCost || referralPointsBalance === null) {
+        toast({ title: t('error'), description: 'تعذر التحقق من أسعار أو رصيد نقاط الإحالات.', variant: 'destructive' });
+        return;
+      }
+      if (referralPointsBalance < selectedReferralPointsCost) {
+        toast({ title: t('error'), description: 'رصيد نقاط الإحالات غير كافٍ لهذه المدة.', variant: 'destructive' });
+        return;
+      }
+    }
+
     if (!storeName.trim() || !phoneNumber.trim()) {
       toast({ title: t('error'), description: t('required_fields'), variant: 'destructive' });
       setIsLoading(false);
@@ -696,6 +748,31 @@ const PublishAd: React.FC = () => {
         is_active: false,
         status: 'pending'
       };
+
+      if (useReferralPoints) {
+        referralPointsRequestId.current = referralPointsRequestId.current || crypto.randomUUID();
+        const { data } = await axiosInstance.post(api('/api/business/referral-ad-publish'), {
+          requestId: referralPointsRequestId.current,
+          durationDays,
+          imageUrl,
+          whatsapp,
+          latitude: coords?.latitude ?? null,
+          longitude: coords?.longitude ?? null,
+          phone: fullAdData.phone,
+          countryCode,
+        });
+        if (!data?.success) throw new Error(data?.error || 'تعذر نشر الإعلان بالنقاط.');
+
+        referralPointsRequestId.current = null;
+        setReferralPointsBalance(Number(data.remaining_points) || 0);
+        toast({
+          title: t('success'),
+          description: `تم إرسال الإعلان للمراجعة وخصم ${Number(data.points_cost)} نقطة. الرصيد المتبقي: ${Number(data.remaining_points)}.`,
+        });
+        goToMyAdsAfterDelay();
+        return;
+      }
+
       const paymentData = {
         amount: amount,
         email: activeUser.email,
@@ -1134,6 +1211,44 @@ const PublishAd: React.FC = () => {
                     </Label>
                   ))}
                 </RadioGroup>
+
+                {isBusinessAccount && !isUpdateMode && (
+                  <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                        <Coins className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-black text-slate-900">رصيد إحالات المحل</p>
+                        <p className="mt-1 text-sm text-slate-600">
+                          الرصيد: {referralAdPricesLoading ? 'جارٍ التحميل...' : referralAdPricesError ? 'تعذر تحميل الرصيد' : referralPointsBalance === null ? 'غير متاح' : `${new Intl.NumberFormat('en-US').format(referralPointsBalance)} نقطة`}
+                        </p>
+                        <p className="mt-1 text-sm font-bold text-amber-900">
+                          تكلفة إعلان {duration} أيام: {selectedReferralPointsCost
+                            ? `${new Intl.NumberFormat('en-US').format(selectedReferralPointsCost)} نقطة`
+                            : 'غير متاحة'}
+                        </p>
+                      </div>
+                    </div>
+                    {referralPointsBalance !== null && selectedReferralPointsCost && referralPointsBalance < selectedReferralPointsCost && (
+                      <p className="mt-2 text-xs font-bold text-rose-700">رصيد النقاط غير كافٍ لهذه المدة.</p>
+                    )}
+                    <Button
+                      type="button"
+                      onClick={() => setUseReferralPoints((selected) => !selected)}
+                      disabled={!selectedReferralPointsCost || referralAdPricesLoading || referralAdPricesError || referralPointsBalance === null}
+                      aria-pressed={useReferralPoints}
+                      className={`mt-3 w-full rounded-xl font-bold ${useReferralPoints ? 'bg-slate-700 text-white hover:bg-slate-800' : 'bg-amber-500 text-slate-950 hover:bg-amber-400'}`}
+                    >
+                      {useReferralPoints ? 'إلغاء استخدام النقاط' : 'استخدام نقاط الإحالات لهذا الإعلان'}
+                    </Button>
+                    {useReferralPoints && (
+                      <p className="mt-2 text-xs leading-5 text-emerald-800">
+                        سيتم خصم النقاط من رصيد المحل فقط بعد قبول الطلب من الخادم، ولن تُستهلك حصة إعلانات الباقة.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Current Price Display */}
                 {requiresPayment && adPrice !== null && (

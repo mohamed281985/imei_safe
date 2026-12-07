@@ -522,6 +522,17 @@ const AppNavbar: React.FC = () => {
                   <p className="mt-1 text-2xl font-black text-sky-800">{new Intl.NumberFormat('en-US').format(storeReferralPoints)}</p>
                 </div>
               </div>
+              <Button
+                type="button"
+                onClick={() => {
+                  setShowStoreReferralDialog(false);
+                  navigate('/publish-ad?useReferralPoints=1');
+                }}
+                className="w-full rounded-xl bg-amber-500 font-bold text-slate-950 hover:bg-amber-400"
+              >
+                <Coins className="ml-2 h-4 w-4" />
+                إنشاء إعلان باستخدام نقاط الإحالات
+              </Button>
               <div className="mx-auto flex aspect-square w-56 items-center justify-center rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
                 {storeReferralLoading ? (
                   <span className="text-sm font-bold text-slate-500">جارٍ تحميل باركود الإحالة...</span>
