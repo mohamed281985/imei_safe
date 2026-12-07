@@ -965,9 +965,10 @@ const PublishAd: React.FC = () => {
 
 
           {/* Premium Stats Card (GOLD VIP) - Improved Design */}
-          <div className="mt-2">
-            <div className="rounded-xl bg-gradient-to-br from-white/80 to-white/40 backdrop-blur-md border border-amber-200/50 shadow-lg overflow-hidden">
-              <div dir="rtl" className="p-3">
+          {!useReferralPoints && (
+            <div className="mt-2">
+              <div className="rounded-xl bg-gradient-to-br from-white/80 to-white/40 backdrop-blur-md border border-amber-200/50 shadow-lg overflow-hidden">
+                <div dir="rtl" className="p-3">
                 {/* Header with Package Info */}
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2">
@@ -1010,11 +1011,10 @@ const PublishAd: React.FC = () => {
                     <div className="text-[10px] text-gray-600 mt-0.5 font-medium">{t('days_remaining')}</div>
                   </div>
                 </div>
+                </div>
               </div>
             </div>
-          </div>
-
-
+          )}
 
           <div className="mx-auto">
             <form onSubmit={handleSubmit} className="space-y-6 pb-7">

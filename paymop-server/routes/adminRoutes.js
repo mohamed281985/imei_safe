@@ -63,6 +63,31 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
     return next();
   };
 
+  const updateAdRecord = async (id, updateObj) => {
+    if (String(updateObj.status || '').trim().toLowerCase() === 'rejected') {
+      const { data, error } = await supabase.rpc('admin_reject_ad_and_refund_referral_points', {
+        p_ad_payment_id: String(id),
+        p_update_data: updateObj,
+      });
+      if (error) throw error;
+      if (!data?.success) return { data: null, notFound: data?.reason === 'ad_not_found', refundedPoints: 0 };
+      return {
+        data: data.ad,
+        notFound: false,
+        refundedPoints: Number(data.refunded_points) || 0,
+      };
+    }
+
+    const { data, error } = await supabase
+      .from('ads_payment')
+      .update(updateObj)
+      .eq('id', id)
+      .select()
+      .maybeSingle();
+    if (error) throw error;
+    return { data, notFound: false, refundedPoints: 0 };
+  };
+
   app.get('/admin/promo-codes', verifyJwtToken, requireAdmin, async (req, res) => {
     try {
       const { data: promoCodes, error: promoError } = await supabase
@@ -4836,16 +4861,14 @@ if (!id) {
       }
 
       try {
-        const { data: updated, error } = await supabase
-          .from('ads_payment')
-          .update(updateObj)
-          .eq('id', id)
-          .select()
-          .maybeSingle();
-
-        console.log('ads_payment update result for id=', id, 'error=', error, 'updated=', updated);
-        if (error) return res.status(500).json({ success: false, error: error.message || error });
-        return res.json({ success: true, data: updated });
+        const { data: updated, notFound, refundedPoints } = await updateAdRecord(id, updateObj);
+        if (notFound) return res.status(404).json({ success: false, error: 'ad_not_found' });
+        console.log('ads_payment update result for id=', id, 'updated=', updated, 'refundedPoints=', refundedPoints);
+        return res.json({
+          success: true,
+          data: updated,
+          ...(refundedPoints > 0 ? { refunded_points: refundedPoints } : {}),
+        });
       } catch (e) {
         console.error('ads_payment update exception:', e);
         return res.status(500).json({ success: false, error: e.message || 'update failed' });
@@ -4894,17 +4917,14 @@ if (!id) {
       }
 
       try {
-        const { data: updated, error } = await supabase
-          .from('ads_payment')
-          .update(updateObj)
-          .eq('id', id)
-          .select()
-          .maybeSingle();
-
-        console.log('ads_payment update result for id=', id, 'error=', error, 'updated=', updated);
-        if (error) return res.status(500).json({ success: false, error: error.message || error });
-        
-        return res.json({ success: true, data: updated });
+        const { data: updated, notFound, refundedPoints } = await updateAdRecord(id, updateObj);
+        if (notFound) return res.status(404).json({ success: false, error: 'ad_not_found' });
+        console.log('ads_payment update result for id=', id, 'updated=', updated, 'refundedPoints=', refundedPoints);
+        return res.json({
+          success: true,
+          data: updated,
+          ...(refundedPoints > 0 ? { refunded_points: refundedPoints } : {}),
+        });
       } catch (e) {
         console.error('ads_payment update exception:', e);
         return res.status(500).json({ success: false, error: e.message || 'update failed' });
