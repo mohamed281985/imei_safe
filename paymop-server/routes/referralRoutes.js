@@ -6,10 +6,20 @@ import { fileTypeFromBuffer } from 'file-type';
 const LOGO_BUCKET = 'business-store-logos';
 const MAX_LOGO_BYTES = 5 * 1024 * 1024;
 
-const getStoreLogoUrl = (supabase, business) => {
-  const path = String(business.store_logo_path || '');
+const getLogoUrl = (supabase, business, value) => {
+  const path = String(value || '');
   if (!path.startsWith(`${business.id}/`) || path.includes('..') || path.split('/').length !== 2) return null;
   return supabase.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl || null;
+};
+
+const getStoreLogoUrl = (supabase, business) => {
+  if (business.store_logo_review_status && business.store_logo_review_status !== 'approved') return null;
+  return getLogoUrl(supabase, business, business.store_logo_path);
+};
+
+const getPendingStoreLogoUrl = (supabase, business) => {
+  if (business.store_logo_review_status !== 'pending') return null;
+  return getLogoUrl(supabase, business, business.pending_store_logo_path);
 };
 
 export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtToken, csrfProtection, paymentLimiter, rateLimitMiddleware, encryptFieldForStorage, sendError }) {
@@ -17,7 +27,7 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
     try {
       const { data: business, error } = await supabase
         .from('businesses')
-        .select('id, store_logo_path')
+        .select('id, store_logo_path, pending_store_logo_path, store_logo_review_status')
         .eq('user_id', req.user.id)
         .maybeSingle();
       if (error) throw error;
@@ -25,8 +35,11 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
 
       return res.json({
         success: true,
-        storeLogoPath: business.store_logo_path || null,
+        storeLogoPath: business.store_logo_review_status === 'approved' ? business.store_logo_path || null : null,
         logoUrl: getStoreLogoUrl(supabase, business),
+        pendingStoreLogoPath: business.pending_store_logo_path || null,
+        pendingLogoUrl: getPendingStoreLogoUrl(supabase, business),
+        logoReviewStatus: business.store_logo_review_status || 'approved',
       });
     } catch (error) {
       console.error('/api/business/store-logo GET error:', error);
@@ -66,7 +79,7 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
 
         const { data: business, error: businessError } = await supabase
           .from('businesses')
-          .select('id, user_id, store_logo_path')
+          .select('id, user_id, store_logo_path, pending_store_logo_path')
           .eq('user_id', req.user.id)
           .maybeSingle();
         if (businessError) throw businessError;
@@ -84,22 +97,39 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
 
         const { data: updatedBusiness, error: updateError } = await supabase
           .from('businesses')
-          .update({ store_logo_path: uploadedPath })
+          .update({
+            pending_store_logo_path: uploadedPath,
+            store_logo_review_status: 'pending',
+            store_logo_submitted_at: new Date().toISOString(),
+            store_logo_reviewed_at: null,
+            store_logo_reviewed_by: null,
+          })
           .eq('id', business.id)
           .eq('user_id', req.user.id)
-          .select('store_logo_path')
+          .select('pending_store_logo_path')
           .maybeSingle();
         if (updateError) throw updateError;
-        if (!updatedBusiness) throw new Error('Business logo update affected no rows');
+        if (!updatedBusiness) throw new Error('Business logo submission affected no rows');
 
-        const oldPath = String(business.store_logo_path || '');
+        const oldPath = String(business.pending_store_logo_path || '');
         if (oldPath && oldPath !== uploadedPath && oldPath.startsWith(`${business.id}/`) && !oldPath.includes('..')) {
           const { error: removeError } = await supabase.storage.from(LOGO_BUCKET).remove([oldPath]);
-          if (removeError) console.warn('Could not remove previous business logo:', removeError.message);
+          if (removeError) console.warn('Could not remove previous pending business logo:', removeError.message);
         }
 
-        const logoUrl = getStoreLogoUrl(supabase, { ...business, store_logo_path: uploadedPath });
-        return res.json({ success: true, storeLogoPath: uploadedPath, logoUrl });
+        const pendingLogoUrl = getPendingStoreLogoUrl(supabase, {
+          ...business,
+          pending_store_logo_path: uploadedPath,
+          store_logo_review_status: 'pending',
+        });
+        return res.json({
+          success: true,
+          storeLogoPath: null,
+          pendingStoreLogoPath: uploadedPath,
+          logoUrl: null,
+          pendingLogoUrl,
+          logoReviewStatus: 'pending',
+        });
       } catch (error) {
         if (uploadedPath) {
           const { error: cleanupError } = await supabase.storage.from(LOGO_BUCKET).remove([uploadedPath]);
@@ -120,7 +150,7 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
 
       const { data: business, error } = await supabase
         .from('businesses')
-        .select('id, store_name, store_logo_path, website_url, referral_enabled, referral_phone_points, status')
+        .select('id, store_name, store_logo_path, store_logo_review_status, website_url, referral_enabled, referral_phone_points, status')
         .eq('referral_code', code)
         .maybeSingle();
 
@@ -149,7 +179,7 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
     try {
       const { data: business, error: businessError } = await supabase
         .from('businesses')
-        .select('id, store_name, store_logo_path, website_url, status, referral_code, referral_enabled, referral_phone_points')
+        .select('id, store_name, store_logo_path, store_logo_review_status, website_url, status, referral_code, referral_enabled, referral_phone_points')
         .eq('user_id', req.user.id)
         .maybeSingle();
 

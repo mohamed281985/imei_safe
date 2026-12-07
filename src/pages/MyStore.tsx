@@ -130,6 +130,7 @@ const MyStore: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [imageFailed, setImageFailed] = useState(false);
   const [businessLogoUrl, setBusinessLogoUrl] = useState<string | null>(null);
+  const [businessLogoReviewStatus, setBusinessLogoReviewStatus] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const [packageInfo, setPackageInfo] = useState<PackageInfo | null>(null);
@@ -187,10 +188,14 @@ const MyStore: React.FC = () => {
         const storeProfile = business as StoreProfile | null;
         setProfile(storeProfile);
         setBusinessLogoUrl(null);
+        setBusinessLogoReviewStatus(null);
         if (storeProfile) {
           try {
             const { data: logoData } = await axiosInstance.get('/api/business/store-logo');
-            if (active && logoData?.success) setBusinessLogoUrl(logoData.logoUrl || null);
+            if (active && logoData?.success) {
+              setBusinessLogoUrl(logoData.pendingLogoUrl || logoData.logoUrl || null);
+              setBusinessLogoReviewStatus(logoData.logoReviewStatus || 'approved');
+            }
           } catch (error) {
             console.warn('Could not load business logo:', error);
           }
@@ -372,13 +377,14 @@ const MyStore: React.FC = () => {
       const { data } = await axiosInstance.put('/api/business/store-logo', pngLogo, {
         headers: { 'Content-Type': 'application/octet-stream' },
       });
-      if (!data?.success || !data.logoUrl || !data.storeLogoPath) {
+      if (!data?.success || !data.pendingLogoUrl || !data.pendingStoreLogoPath) {
         throw new Error(data?.error || 'تعذر حفظ شعار المحل.');
       }
 
-      setBusinessLogoUrl(String(data.logoUrl));
+      setBusinessLogoUrl(String(data.pendingLogoUrl));
+      setBusinessLogoReviewStatus('pending');
       window.dispatchEvent(new Event('imei-safe-store-logo-updated'));
-      toast({ title: t('success'), description: 'تم رفع شعار المحل وتحديث بطاقة الإحالة.' });
+      toast({ title: t('success'), description: 'تم إرسال الشعار لمراجعة الإدارة، وسيظل مخفياً حتى الموافقة عليه.' });
     } catch (error) {
       console.error('Failed to upload business logo:', error);
       const errorCode = (error as { response?: { data?: { error?: string; message?: string } } })?.response?.data?.error;
@@ -440,7 +446,13 @@ const MyStore: React.FC = () => {
             </div>
             <div>
               <h2 className="font-black text-slate-900">شعار المحل في بطاقة الإحالة</h2>
-              <p className="mt-1 text-xs font-semibold leading-5 text-slate-500">ارفع صورة أو PDF؛ عند اختيار PDF سيُستخدم محتوى الصفحة الأولى كشعار.</p>
+              <p className="mt-1 text-xs font-semibold leading-5 text-slate-500">
+                {businessLogoReviewStatus === 'pending'
+                  ? 'الشعار قيد المراجعة ومخفي عن العملاء حتى موافقة الإدارة.'
+                  : businessLogoReviewStatus === 'rejected'
+                    ? 'تم رفض الشعار؛ ارفع شعاراً جديداً لإرساله للمراجعة.'
+                    : 'ارفع صورة أو PDF؛ عند اختيار PDF سيُستخدم محتوى الصفحة الأولى كشعار.'}
+              </p>
             </div>
           </div>
           <input

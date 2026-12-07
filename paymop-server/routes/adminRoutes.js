@@ -605,6 +605,118 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
     return signedRow;
   };
 
+  const getPublicBusinessLogoUrl = (business, logoPath) => {
+    const path = String(logoPath || '');
+    if (!business?.id || !path.startsWith(`${business.id}/`) || path.includes('..') || path.split('/').length !== 2) {
+      return null;
+    }
+    return supabase.storage.from('business-store-logos').getPublicUrl(path).data?.publicUrl || null;
+  };
+
+  app.get('/admin/business-store-logos', verifyJwtToken, requireAdmin, async (req, res) => {
+    try {
+      const { data, error } = await supabase
+        .from('businesses')
+        .select('id, user_id, store_name, pending_store_logo_path, store_logo_review_status, store_logo_submitted_at')
+        .eq('store_logo_review_status', 'pending')
+        .not('pending_store_logo_path', 'is', null)
+        .order('store_logo_submitted_at', { ascending: false })
+        .limit(500);
+      if (error) throw error;
+
+      const logos = (data || []).map((business) => ({
+        business_id: business.id,
+        user_id: business.user_id,
+        store_name: business.store_name,
+        submitted_at: business.store_logo_submitted_at,
+        logo_url: getPublicBusinessLogoUrl(business, business.pending_store_logo_path),
+      }));
+      return res.json({ success: true, logos });
+    } catch (error) {
+      console.error('GET /admin/business-store-logos error:', error);
+      return res.status(500).json({ success: false, error: 'تعذر تحميل شعارات المحلات للمراجعة' });
+    }
+  });
+
+  app.patch('/admin/business-store-logos/:businessId', verifyJwtToken, requireAdmin, async (req, res) => {
+    try {
+      const businessId = String(req.params.businessId || '').trim();
+      const decision = String(req.body?.status || '').trim().toLowerCase();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(businessId)) {
+        return res.status(400).json({ success: false, error: 'معرف المحل غير صالح' });
+      }
+      if (!['approved', 'rejected'].includes(decision)) {
+        return res.status(400).json({ success: false, error: 'حالة مراجعة الشعار غير صالحة' });
+      }
+
+      const { data: business, error: businessError } = await supabase
+        .from('businesses')
+        .select('id, user_id, store_name, store_logo_path, pending_store_logo_path, store_logo_review_status')
+        .eq('id', businessId)
+        .maybeSingle();
+      if (businessError) throw businessError;
+      if (!business || business.store_logo_review_status !== 'pending' || !business.pending_store_logo_path) {
+        return res.status(409).json({ success: false, error: 'الشعار لم يعد قيد المراجعة' });
+      }
+
+      const pendingPath = String(business.pending_store_logo_path);
+      if (!pendingPath.startsWith(`${business.id}/`) || pendingPath.includes('..') || pendingPath.split('/').length !== 2) {
+        throw new Error('Pending business logo path is invalid');
+      }
+
+      const reviewedAt = new Date().toISOString();
+      const update = {
+        store_logo_review_status: decision,
+        pending_store_logo_path: null,
+        store_logo_reviewed_at: reviewedAt,
+        store_logo_reviewed_by: req.user.id,
+      };
+      if (decision === 'approved') update.store_logo_path = pendingPath;
+
+      const { data: updatedBusiness, error: updateError } = await supabase
+        .from('businesses')
+        .update(update)
+        .eq('id', business.id)
+        .eq('store_logo_review_status', 'pending')
+        .eq('pending_store_logo_path', pendingPath)
+        .select('id, store_name, store_logo_path, store_logo_review_status')
+        .maybeSingle();
+      if (updateError) throw updateError;
+      if (!updatedBusiness) return res.status(409).json({ success: false, error: 'تمت مراجعة الشعار بالفعل' });
+
+      const pathToRemove = decision === 'approved'
+        ? String(business.store_logo_path || '')
+        : pendingPath;
+      if (
+        pathToRemove
+        && pathToRemove !== updatedBusiness.store_logo_path
+        && pathToRemove.startsWith(`${business.id}/`)
+        && !pathToRemove.includes('..')
+        && pathToRemove.split('/').length === 2
+      ) {
+        const { error: removeError } = await supabase.storage
+          .from('business-store-logos')
+          .remove([pathToRemove]);
+        if (removeError) console.warn('Could not remove replaced or rejected business logo:', removeError.message);
+      }
+
+      return res.json({
+        success: true,
+        data: {
+          business_id: updatedBusiness.id,
+          store_name: updatedBusiness.store_name,
+          status: updatedBusiness.store_logo_review_status,
+          logo_url: updatedBusiness.store_logo_review_status === 'approved'
+            ? getPublicBusinessLogoUrl(updatedBusiness, updatedBusiness.store_logo_path)
+            : null,
+        },
+      });
+    } catch (error) {
+      console.error('PATCH /admin/business-store-logos/:businessId error:', error);
+      return res.status(500).json({ success: false, error: 'تعذر تحديث حالة شعار المحل' });
+    }
+  });
+
   // GET /admin/business-phone-proof?seller_id=<UUID> - issue short-lived URLs for private proof images
   const requireBearer = (req, res, next) => {
     const match = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '');
@@ -3049,7 +3161,27 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         data.push(...(page || []));
         if (!page || page.length < pageSize || pageSize < 1000) break;
       }
-      const out = data.map(p => ({ id: p.id, ...decryptDeep(p) }));
+
+      const businessUserIds = [...new Set(data.map((ad) => ad.user_id).filter(Boolean).map(String))];
+      const logoByUserId = new Map();
+      if (businessUserIds.length > 0) {
+        const { data: businesses, error: businessesError } = await supabase
+          .from('businesses')
+          .select('id, user_id, store_logo_path, store_logo_review_status')
+          .in('user_id', businessUserIds);
+        if (businessesError) throw businessesError;
+        for (const business of businesses || []) {
+          if (business.store_logo_review_status === 'approved' && business.store_logo_path) {
+            logoByUserId.set(String(business.user_id), getPublicBusinessLogoUrl(business, business.store_logo_path));
+          }
+        }
+      }
+
+      const out = data.map(p => ({
+        id: p.id,
+        ...decryptDeep(p),
+        store_logo_url: logoByUserId.get(String(p.user_id)) || null,
+      }));
       return res.json({ ok: true, ads_payment: out });
     } catch (err) {
       console.error('/admin/ads_payment error', err);
