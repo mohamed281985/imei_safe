@@ -18,7 +18,7 @@ import { jsPDF } from 'jspdf';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { loadArabicFontSafe, processArabicTextWithEncoding } from '@/utils/pdf/arabic-final-solution';
+import { loadArabicFontSafe } from '@/utils/pdf/arabic-final-solution';
 
 const imageUrlToDataUrl = async (url: string): Promise<string> => {
   const response = await fetch(url);
@@ -113,7 +113,6 @@ const AppNavbar: React.FC = () => {
   const [storeReferralQr, setStoreReferralQr] = useState('');
   const [storeReferralPoints, setStoreReferralPoints] = useState(0);
   const [storeReferralBalance, setStoreReferralBalance] = useState(0);
-  const [storeName, setStoreName] = useState('');
   const [storeLogoUrl, setStoreLogoUrl] = useState('');
   const [downloadingReferralPdf, setDownloadingReferralPdf] = useState(false);
 
@@ -160,7 +159,6 @@ const AppNavbar: React.FC = () => {
         if (!active || !data?.success) return;
         setStoreReferralPoints(Number(data.phoneRegistrationPoints) || 0);
         setStoreReferralBalance(Number(data.points) || 0);
-        setStoreName(String(data.business?.name || '').trim());
         setStoreLogoUrl(String(data.business?.logoUrl || '').trim());
         if (data.referralCode) setStoreReferralCode(String(data.referralCode).trim());
       } catch (error) {
@@ -202,7 +200,6 @@ const AppNavbar: React.FC = () => {
       setStoreReferralQr(qrDataUrl);
       setStoreReferralPoints(Number(data.phoneRegistrationPoints) || 0);
       setStoreReferralBalance(Number(data.points) || 0);
-      setStoreName(String(data.business?.name || '').trim());
       setStoreLogoUrl(String(data.business?.logoUrl || '').trim());
     } catch (error: any) {
       console.error('Could not load store referral QR:', error);
@@ -237,10 +234,6 @@ const AppNavbar: React.FC = () => {
       const qrY = pageHeight * 0.32323;
       if (storeLogoDataUrl) {
         addContainedPdfImage(doc, storeLogoDataUrl, 61.5, 1.5, 42.9, 27.2);
-      } else {
-        doc.setTextColor(12, 31, 57);
-        doc.setFontSize(7);
-        doc.text(processArabicTextWithEncoding(storeName || 'متجر IMEI SAFE'), 104.5, 11, { align: 'right', maxWidth: 42 });
       }
 
       const qrX = (pageWidth - qrSize) / 2;
@@ -507,7 +500,7 @@ const AppNavbar: React.FC = () => {
                   باركود إحالة المحل
                 </DialogTitle>
                 <DialogDescription className="mt-1 text-sm leading-6 text-teal-50">
-                  {storeName ? `شارك رمز ${storeName} ليكسب المحل نقاطًا عند تسجيل هاتف جديد.` : 'شارك هذا الرمز ليكسب المحل نقاطًا عند تسجيل هاتف جديد.'}
+                  شارك هذا الرمز ليكسب المحل نقاطًا عند تسجيل هاتف جديد.
                 </DialogDescription>
               </DialogHeader>
             </div>

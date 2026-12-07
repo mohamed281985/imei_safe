@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import qrcode from 'qrcode';
 
 const QR_BUCKET = 'registerphone';
+const BUSINESS_LOGO_BUCKET = 'business-store-logos';
 const RECOVERY_BASE_URL = 'https://app.imeisafe.me';
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 1800;
@@ -61,7 +62,45 @@ export const generateQrImage = async (qrUrl) => {
   });
 };
 
-export const generateRecoveryCard = async ({ qrUrl, deviceCode }) => {
+export const getActiveStoreReferralBusinessId = async (supabase, phoneRegistrationId) => {
+  if (!phoneRegistrationId) return null;
+
+  const { data, error } = await supabase
+    .from('store_referral_rewards')
+    .select('business_id')
+    .eq('phone_registration_id', phoneRegistrationId)
+    .eq('status', 'active')
+    .maybeSingle();
+  if (error) throw error;
+  return data?.business_id || null;
+};
+
+const getApprovedStoreLogoBuffer = async (supabase, businessId) => {
+  if (!businessId) return null;
+
+  const { data: business, error: businessError } = await supabase
+    .from('businesses')
+    .select('id, store_logo_path, store_logo_review_status')
+    .eq('id', businessId)
+    .maybeSingle();
+  if (businessError) throw businessError;
+  if (!business || business.store_logo_review_status !== 'approved' || !business.store_logo_path) return null;
+
+  const logoPath = String(business.store_logo_path);
+  if (!logoPath.startsWith(`${business.id}/`) || logoPath.includes('..') || logoPath.split('/').length !== 2) {
+    throw new Error('Approved business logo path is invalid.');
+  }
+
+  const { data: logoFile, error: downloadError } = await supabase.storage
+    .from(BUSINESS_LOGO_BUCKET)
+    .download(logoPath);
+  if (downloadError) throw downloadError;
+  if (!logoFile) throw new Error('Approved business logo was not found.');
+
+  return Buffer.from(await logoFile.arrayBuffer());
+};
+
+export const generateRecoveryCard = async ({ qrUrl, deviceCode, storeLogoBuffer = null }) => {
   const qrBuffer = await generateQrImage(qrUrl);
   const background = fs.existsSync(TEMPLATE_PATH)
     ? await sharp(TEMPLATE_PATH).png().toBuffer()
@@ -96,24 +135,54 @@ export const generateRecoveryCard = async ({ qrUrl, deviceCode }) => {
     left: 300, // موضع X لرمز الجهاز في القالب (تمركز أفقي)
     top: 1180
   };
-const resizedQr = await sharp(qrBuffer)
-  .resize(405, 405)
-  .png()
-  .toBuffer();
+  const resizedQr = await sharp(qrBuffer)
+    .resize(405, 405)
+    .png()
+    .toBuffer();
+  const composites = [
+    {
+      input: resizedQr,
+      left: qrPosition.left,
+      top: qrPosition.top
+    },
+    {
+      input: deviceCodeImage,
+      left: deviceCodePosition.left,
+      top: deviceCodePosition.top
+    }
+  ];
+
+  if (storeLogoBuffer) {
+    const backgroundMetadata = await sharp(background).metadata();
+    if (!backgroundMetadata.width || !backgroundMetadata.height) {
+      throw new Error('Recovery card template dimensions are unavailable.');
+    }
+
+    const maxLogoWidth = Math.round(backgroundMetadata.width * 0.28);
+    const maxLogoHeight = Math.round(backgroundMetadata.height * 0.08);
+    const resizedLogo = await sharp(storeLogoBuffer, { limitInputPixels: 16000000 })
+      .resize(maxLogoWidth, maxLogoHeight, { fit: 'inside' })
+      .png()
+      .toBuffer();
+    const logoMetadata = await sharp(resizedLogo).metadata();
+    if (!logoMetadata.width || !logoMetadata.height) {
+      throw new Error('Approved business logo dimensions are unavailable.');
+    }
+
+    const logoTop = Math.min(
+      Math.round(backgroundMetadata.height * 0.86),
+      backgroundMetadata.height - logoMetadata.height - Math.round(backgroundMetadata.height * 0.03)
+    );
+    composites.push({
+      input: resizedLogo,
+      left: Math.round((backgroundMetadata.width - logoMetadata.width) / 2),
+      top: Math.max(0, logoTop)
+    });
+  }
+
   // دمج جميع العناصر معًا
   return await sharp(background)
-    .composite([
-      {
-        input: resizedQr,
-        left: qrPosition.left,
-        top: qrPosition.top
-      },
-      {
-        input: deviceCodeImage,
-        left: deviceCodePosition.left,
-        top: deviceCodePosition.top
-      }
-    ])
+    .composite(composites)
     .png()
     .toBuffer();
 };
@@ -151,7 +220,11 @@ export const signStorageUrl = async (supabase, rawPath, expiresIn = 300) => {
   return data?.signedUrl || null;
 };
 
-export const createOrRefreshRecoveryCard = async (supabase, registeredPhone, { forceRefresh = false } = {}) => {
+export const createOrRefreshRecoveryCard = async (
+  supabase,
+  registeredPhone,
+  { forceRefresh = false, storeLogoBusinessId = null, lookupStoreReferral = false } = {}
+) => {
   const shouldRefresh = forceRefresh || !registeredPhone.qr_token || !registeredPhone.device_code || !registeredPhone.qr_card_url;
 
   const token = shouldRefresh ? generateQrToken() : registeredPhone.qr_token;
@@ -159,7 +232,18 @@ export const createOrRefreshRecoveryCard = async (supabase, registeredPhone, { f
   const qrUrl = `${RECOVERY_BASE_URL}/found/${token}`;
   const filePath = `qr-cards/${token}.png`;
 
-  const cardBuffer = await generateRecoveryCard({ qrUrl, deviceCode });
+  let approvedStoreLogo = null;
+  try {
+    let businessId = storeLogoBusinessId;
+    if (!businessId && lookupStoreReferral) {
+      businessId = await getActiveStoreReferralBusinessId(supabase, registeredPhone.id);
+    }
+    if (businessId) approvedStoreLogo = await getApprovedStoreLogoBuffer(supabase, businessId);
+  } catch (logoError) {
+    console.warn('Could not load approved referral store logo for recovery card:', logoError);
+  }
+
+  const cardBuffer = await generateRecoveryCard({ qrUrl, deviceCode, storeLogoBuffer: approvedStoreLogo });
   await uploadCard(supabase, filePath, cardBuffer);
 
   const previousPath = forceRefresh ? normalizeStoragePath(registeredPhone.qr_card_url) : null;
@@ -197,9 +281,17 @@ export const reissueRecoveryCardImage = async (supabase, registeredPhone) => {
   }
 
   const qrUrl = `${RECOVERY_BASE_URL}/found/${registeredPhone.qr_token}`;
+  let approvedStoreLogo = null;
+  try {
+    const businessId = await getActiveStoreReferralBusinessId(supabase, registeredPhone.id);
+    if (businessId) approvedStoreLogo = await getApprovedStoreLogoBuffer(supabase, businessId);
+  } catch (logoError) {
+    console.warn('Could not load approved referral store logo for recovery card reissue:', logoError);
+  }
   const cardBuffer = await generateRecoveryCard({
     qrUrl,
-    deviceCode: registeredPhone.device_code
+    deviceCode: registeredPhone.device_code,
+    storeLogoBuffer: approvedStoreLogo
   });
 
   await uploadCard(supabase, storagePath, cardBuffer);

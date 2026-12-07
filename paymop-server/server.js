@@ -7450,15 +7450,6 @@ app.post('/api/register-phone', verifyJwtToken, async (req, res) => {
     if (error) throw error;
 
     const insertedPhone = Array.isArray(data) ? data[0] : data;
-    let recoveryCard = null;
-    try {
-      if (insertedPhone && insertedPhone.id) {
-        recoveryCard = await createOrRefreshRecoveryCard(supabase, insertedPhone, { forceRefresh: false });
-      }
-    } catch (qrError) {
-      console.error('QR recovery card generation failed after registration:', qrError);
-    }
-
     const registeredId = insertedPhone?.id;
 
     let referralReward = null;
@@ -7503,6 +7494,18 @@ app.post('/api/register-phone', verifyJwtToken, async (req, res) => {
         }
         return res.status(500).json({ success: false, error: 'فشل خصم البونص بعد حفظ الهاتف' });
       }
+    }
+
+    let recoveryCard = null;
+    try {
+      if (insertedPhone && insertedPhone.id) {
+        recoveryCard = await createOrRefreshRecoveryCard(supabase, insertedPhone, {
+          forceRefresh: false,
+          storeLogoBusinessId: referralReward?.success === true ? referralReward.business_id : null
+        });
+      }
+    } catch (qrError) {
+      console.error('QR recovery card generation failed after registration:', qrError);
     }
 
     // 📝 Audit Log: Record phone registration

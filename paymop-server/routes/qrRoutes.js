@@ -1,7 +1,12 @@
 import { fileURLToPath } from 'url';
 import path from 'path';
 import rateLimit from 'express-rate-limit';
-import { normalizeStoragePath, signStorageUrl, createOrRefreshRecoveryCard } from '../utils/qrCardUtils.js';
+import {
+  normalizeStoragePath,
+  signStorageUrl,
+  createOrRefreshRecoveryCard,
+  getActiveStoreReferralBusinessId
+} from '../utils/qrCardUtils.js';
 import { isReportCurrentlyActive } from '../utils/reportStatus.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -164,7 +169,9 @@ export function registerQrRoutes({ app, supabase, verifyJwtToken, sendError, dec
      
 
       const hasRequiredQr = phone.qr_token && phone.device_code && phone.qr_card_url;
-      const updatedPhone = hasRequiredQr ? phone : await createOrRefreshRecoveryCard(supabase, phone, { forceRefresh: false });
+      const updatedPhone = hasRequiredQr
+        ? phone
+        : await createOrRefreshRecoveryCard(supabase, phone, { forceRefresh: false, lookupStoreReferral: true });
       const response = await buildRecoveryCardResponse(supabase, updatedPhone);
 
       return res.json({ success: true, data: response });
@@ -199,7 +206,11 @@ export function registerQrRoutes({ app, supabase, verifyJwtToken, sendError, dec
         return res.status(403).json({ error: 'Forbidden: Not the phone owner' });
       }
 
-      const refreshed = await createOrRefreshRecoveryCard(supabase, phone, { forceRefresh: true });
+      const storeLogoBusinessId = await getActiveStoreReferralBusinessId(supabase, phone.id);
+      const refreshed = await createOrRefreshRecoveryCard(supabase, phone, {
+        forceRefresh: true,
+        storeLogoBusinessId
+      });
       const response = await buildRecoveryCardResponse(supabase, refreshed);
 
       return res.json({ success: true, data: response });
