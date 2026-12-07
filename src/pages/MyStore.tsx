@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, Award, BadgeCheck, Building2, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Crown, Coins, Download, Gift, Megaphone, PackagePlus, QrCode, Store, Tags, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Award, BadgeCheck, BadgeX, Building2, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Crown, Coins, Download, Gift, Megaphone, PackagePlus, QrCode, Store, Tags, Upload } from 'lucide-react';
 import QRCode from 'qrcode';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -439,10 +439,16 @@ const MyStore: React.FC = () => {
 
         {profile?.id && <section className="order-3 mt-4 flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+            <div className={`relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border bg-slate-50 ${businessLogoReviewStatus === 'rejected' ? 'border-rose-300 ring-2 ring-rose-100' : 'border-slate-200'}`}>
               {businessLogoUrl
                 ? <img src={businessLogoUrl} alt={`شعار ${storeName}`} className="h-full w-full object-contain p-1" onError={() => setBusinessLogoUrl(null)} />
                 : <Store className="h-7 w-7 text-slate-400" />}
+              {businessLogoReviewStatus === 'rejected' && (
+                <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-rose-950/75 text-[9px] font-black text-white">
+                  <BadgeX className="h-5 w-5" />
+                  غير مقبول
+                </span>
+              )}
             </div>
             <div>
               <h2 className="font-black text-slate-900">شعار المحل في بطاقة الإحالة</h2>

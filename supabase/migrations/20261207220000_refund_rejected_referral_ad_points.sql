@@ -48,8 +48,7 @@ begin
   set is_active = false,
       status = 'rejected',
       amount = v_updated_ad.amount,
-      paymob_order_id = v_updated_ad.paymob_order_id,
-      ads_payment_id = v_updated_ad.ads_payment_id
+      paymob_order_id = v_updated_ad.paymob_order_id
   where id = v_ad.id
   returning * into v_ad;
 

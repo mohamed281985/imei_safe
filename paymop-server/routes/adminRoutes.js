@@ -63,6 +63,67 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
     return next();
   };
 
+  const notifyAdReviewDecision = async ({ userId, decision, itemType }) => {
+    if (!userId) return { error: 'تعذر تحديد صاحب الإعلان لإرسال الإشعار.' };
+
+    try {
+      const { data: user, error: userError } = await supabase
+        .from('users')
+        .select('fcm_token, language')
+        .eq('id', userId)
+        .maybeSingle();
+      if (userError) throw userError;
+      if (!user) throw new Error('Review target user was not found');
+
+      const isApproved = decision === 'approved';
+      const isLogo = itemType === 'store_logo';
+      const title = getNotificationText(
+        user.language,
+        `admin.${itemType}.${decision}_title`,
+        isLogo
+          ? (isApproved ? 'Store Logo Approved' : 'Store Logo Rejected')
+          : (isApproved ? 'Advertisement Approved' : 'Advertisement Rejected'),
+        isLogo
+          ? (isApproved ? 'تم قبول شعار المحل' : 'تم رفض شعار المحل')
+          : (isApproved ? 'تم قبول الإعلان' : 'تم رفض الإعلان')
+      );
+      const body = getNotificationText(
+        user.language,
+        `admin.${itemType}.${decision}_body`,
+        isLogo
+          ? (isApproved ? 'Your store logo has been approved.' : 'Your store logo was rejected. Please upload a new one.')
+          : (isApproved ? 'Your advertisement has been approved.' : 'Your advertisement was rejected.'),
+        isLogo
+          ? (isApproved ? 'تم اعتماد شعار محلك وأصبح جاهزاً للظهور.' : 'يرجى مراجعة الشعار ورفع صورة جديدة لإرسالها للمراجعة.')
+          : (isApproved ? 'أصبح إعلانك جاهزاً للظهور.' : 'يمكنك مراجعة الإعلان والتواصل مع الدعم لمعرفة التفاصيل.')
+      );
+      const { error: insertError } = await supabase.from('notifications').insert({
+        user_id: userId,
+        title,
+        body,
+        type: `${itemType}_${decision}`,
+        is_read: false,
+        created_at: new Date().toISOString(),
+      });
+      if (insertError) throw insertError;
+
+      let pushWarning = null;
+      if (user.fcm_token && sendFCMFn) {
+        try {
+          await sendFCMFn({ token: user.fcm_token, title, body });
+        } catch (pushError) {
+          pushWarning = pushError?.message || 'تعذر إرسال إشعار الهاتف.';
+          console.warn('Review decision FCM notification failed:', pushError);
+        }
+      }
+
+      return { in_app: true, push_sent: Boolean(user.fcm_token && sendFCMFn) && !pushWarning, ...(pushWarning ? { push_warning: pushWarning } : {}) };
+    } catch (error) {
+      console.error(`Could not create ${itemType} review notification:`, error);
+      return { error: 'تم تحديث الحالة، لكن تعذر حفظ إشعار المستخدم.' };
+    }
+  };
+
   const updateAdRecord = async (id, updateObj) => {
     if (String(updateObj.status || '').trim().toLowerCase() === 'rejected') {
       const { data, error } = await supabase.rpc('admin_reject_ad_and_refund_referral_points', {
@@ -71,10 +132,16 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
       });
       if (error) throw error;
       if (!data?.success) return { data: null, notFound: data?.reason === 'ad_not_found', refundedPoints: 0 };
+      const notificationResult = await notifyAdReviewDecision({
+        userId: data.ad?.user_id,
+        decision: 'rejected',
+        itemType: 'advertisement',
+      });
       return {
         data: data.ad,
         notFound: false,
         refundedPoints: Number(data.refunded_points) || 0,
+        notificationResult,
       };
     }
 
@@ -85,7 +152,11 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
       .select()
       .maybeSingle();
     if (error) throw error;
-    return { data, notFound: false, refundedPoints: 0 };
+    const decision = String(updateObj.status || '').trim().toLowerCase();
+    const notificationResult = data && ['approved', 'rejected'].includes(decision)
+      ? await notifyAdReviewDecision({ userId: data.user_id, decision, itemType: 'advertisement' })
+      : null;
+    return { data, notFound: false, refundedPoints: 0, notificationResult };
   };
 
   app.get('/admin/promo-codes', verifyJwtToken, requireAdmin, async (req, res) => {
@@ -684,6 +755,12 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
       if (updateError) throw updateError;
       if (!updatedBusiness) return res.status(409).json({ success: false, error: 'تمت مراجعة الشعار بالفعل' });
 
+      const notificationResult = await notifyAdReviewDecision({
+        userId: business.user_id,
+        decision,
+        itemType: 'store_logo',
+      });
+
       const pathToRemove = decision === 'approved'
         ? String(business.store_logo_path || '')
         : pendingPath;
@@ -710,6 +787,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
             ? getPublicBusinessLogoUrl(updatedBusiness, updatedBusiness.store_logo_path)
             : null,
         },
+        notification_result: notificationResult,
       });
     } catch (error) {
       console.error('PATCH /admin/business-store-logos/:businessId error:', error);
@@ -3162,26 +3240,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         if (!page || page.length < pageSize || pageSize < 1000) break;
       }
 
-      const businessUserIds = [...new Set(data.map((ad) => ad.user_id).filter(Boolean).map(String))];
-      const logoByUserId = new Map();
-      if (businessUserIds.length > 0) {
-        const { data: businesses, error: businessesError } = await supabase
-          .from('businesses')
-          .select('id, user_id, store_logo_path, store_logo_review_status')
-          .in('user_id', businessUserIds);
-        if (businessesError) throw businessesError;
-        for (const business of businesses || []) {
-          if (business.store_logo_review_status === 'approved' && business.store_logo_path) {
-            logoByUserId.set(String(business.user_id), getPublicBusinessLogoUrl(business, business.store_logo_path));
-          }
-        }
-      }
-
-      const out = data.map(p => ({
-        id: p.id,
-        ...decryptDeep(p),
-        store_logo_url: logoByUserId.get(String(p.user_id)) || null,
-      }));
+      const out = data.map(p => ({ id: p.id, ...decryptDeep(p) }));
       return res.json({ ok: true, ads_payment: out });
     } catch (err) {
       console.error('/admin/ads_payment error', err);
@@ -4993,13 +5052,14 @@ if (!id) {
       }
 
       try {
-        const { data: updated, notFound, refundedPoints } = await updateAdRecord(id, updateObj);
+        const { data: updated, notFound, refundedPoints, notificationResult } = await updateAdRecord(id, updateObj);
         if (notFound) return res.status(404).json({ success: false, error: 'ad_not_found' });
         console.log('ads_payment update result for id=', id, 'updated=', updated, 'refundedPoints=', refundedPoints);
         return res.json({
           success: true,
           data: updated,
           ...(refundedPoints > 0 ? { refunded_points: refundedPoints } : {}),
+          ...(notificationResult ? { notification_result: notificationResult } : {}),
         });
       } catch (e) {
         console.error('ads_payment update exception:', e);
@@ -5049,13 +5109,14 @@ if (!id) {
       }
 
       try {
-        const { data: updated, notFound, refundedPoints } = await updateAdRecord(id, updateObj);
+        const { data: updated, notFound, refundedPoints, notificationResult } = await updateAdRecord(id, updateObj);
         if (notFound) return res.status(404).json({ success: false, error: 'ad_not_found' });
         console.log('ads_payment update result for id=', id, 'updated=', updated, 'refundedPoints=', refundedPoints);
         return res.json({
           success: true,
           data: updated,
           ...(refundedPoints > 0 ? { refunded_points: refundedPoints } : {}),
+          ...(notificationResult ? { notification_result: notificationResult } : {}),
         });
       } catch (e) {
         console.error('ads_payment update exception:', e);
