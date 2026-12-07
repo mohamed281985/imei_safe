@@ -697,6 +697,15 @@ const RegisterPhone: React.FC = () => {
         Object.values(previews).forEach(url => url && URL.revokeObjectURL(url));
         if (referralCode && referralReward?.success !== true) {
           const phoneId = Number(response.data?.data?.id);
+          const reason = String(referralReward?.reason || 'unknown');
+          const reasonMessages: Record<string, string> = {
+            business_account: 'الحساب مسجل كحساب تجاري أو إداري ولا يستحق نقاط الإحالة.',
+            invalid_referral: 'رمز إحالة المحل غير صالح، أو المحل غير معتمد أو الإحالة معطلة.',
+            phone_not_found: 'لم يتم ربط رقم تسجيل الهاتف بالمكافأة.',
+            points_disabled: 'نقاط إحالة الهاتف معطلة لهذا المحل.',
+            reward_processing_failed: 'تعذر تنفيذ مكافأة الإحالة بسبب خطأ في الخادم.',
+            unknown: 'لم يرجع الخادم سببًا واضحًا لفشل المكافأة.'
+          };
           if (Number.isInteger(phoneId) && phoneId > 0) {
             try {
               const retryResponse = await axiosInstance.post('/api/store-referral/retry', {
@@ -709,13 +718,16 @@ const RegisterPhone: React.FC = () => {
                 setTimeout(() => navigate('/dashboard'), 3000);
                 return;
               }
+              if (retryResponse.data?.reason) {
+                console.warn('Store referral retry reason:', retryResponse.data.reason);
+              }
             } catch (retryError) {
               console.error('Store referral immediate retry failed:', retryError);
             }
           }
           toast({
             title: t('success'),
-            description: 'تم تسجيل الهاتف، لكن تعذر إضافة نقاط الإحالة. احتفظ برمز الإحالة وأعد المحاولة بعد التواصل مع الدعم.',
+            description: `تم تسجيل الهاتف، لكن تعذر إضافة نقاط الإحالة. السبب: ${reasonMessages[reason] || reasonMessages.unknown}`,
             variant: 'destructive'
           });
         } else {

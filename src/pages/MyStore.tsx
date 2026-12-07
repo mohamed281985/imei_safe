@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, Award, BadgeCheck, Building2, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Crown, Coins, Download, Gift, Megaphone, PackagePlus, QrCode, Store, Tags } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Award, BadgeCheck, Building2, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Crown, Coins, Download, Gift, Megaphone, PackagePlus, QrCode, Store, Tags, Upload } from 'lucide-react';
 import QRCode from 'qrcode';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import axiosInstance from '@/services/axiosInterceptor';
 import AppNavbar from '@/components/AppNavbar';
 import PageContainer from '@/components/PageContainer';
@@ -12,6 +14,54 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { useToast } from '@/hooks/use-toast';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
+
+const canvasToPngBlob = (canvas: HTMLCanvasElement): Promise<Blob> => new Promise((resolve, reject) => {
+  canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تعذر تجهيز صورة الشعار.')), 'image/png');
+});
+
+const prepareStoreLogo = async (file: File): Promise<Blob> => {
+  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
+  if (!isPdf && !isSvg) return file;
+
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('المتصفح لا يدعم تجهيز صورة الشعار.');
+
+  if (isPdf) {
+    const pdf = await pdfjsLib.getDocument({
+      data: await file.arrayBuffer(),
+      isEvalSupported: false,
+      maxImageSize: 4000000,
+    }).promise;
+    try {
+      if (pdf.numPages < 1) throw new Error('ملف PDF لا يحتوي على صفحات.');
+      const page = await pdf.getPage(1);
+      const firstViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.5, 1024 / Math.max(firstViewport.width, firstViewport.height));
+      const viewport = page.getViewport({ scale });
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({ canvas, canvasContext: context, viewport }).promise;
+    } finally {
+      await pdf.destroy();
+    }
+  } else {
+    const image = await createImageBitmap(file);
+    try {
+      const scale = Math.min(1, 1024 / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    } finally {
+      image.close();
+    }
+  }
+
+  return canvasToPngBlob(canvas);
+};
 
 type StoreProfile = {
   id: string;
@@ -79,38 +129,36 @@ const MyStore: React.FC = () => {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [imageFailed, setImageFailed] = useState(false);
+  const [businessLogoUrl, setBusinessLogoUrl] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
   const [packageInfo, setPackageInfo] = useState<PackageInfo | null>(null);
-  const [storeQr, setStoreQr] = useState<string | null>(null);
+  const [storeRedemptionQr, setStoreRedemptionQr] = useState<string | null>(null);
   const [downloadingStoreQr, setDownloadingStoreQr] = useState(false);
-  const [storeReferralCode, setStoreReferralCode] = useState<string | null>(null);
-  const [storeReferralPoints, setStoreReferralPoints] = useState(0);
-  const [storeReferralBalance, setStoreReferralBalance] = useState(0);
   const [redemptions, setRedemptions] = useState<StoreRedemption[]>([]);
   const [redemptionCount, setRedemptionCount] = useState(0);
 
   useEffect(() => {
-    if (!storeReferralCode) {
-      setStoreQr(null);
+    if (!profile?.id) {
+      setStoreRedemptionQr(null);
       return;
     }
 
     let active = true;
-    const landingUrl = new URL('https://app.imeisafe.me/');
-    landingUrl.searchParams.set('ref', storeReferralCode);
-    QRCode.toDataURL(landingUrl.toString(), {
+    QRCode.toDataURL(`IMEI-SAFE:STORE:${profile.id}`, {
       errorCorrectionLevel: 'H',
       width: 1024,
       margin: 4,
-      color: { dark: '#111827', light: '#ffffff' },
+      color: { dark: '#0f172a', light: '#ffffff' },
     }).then((dataUrl) => {
-      if (active) setStoreQr(dataUrl);
+      if (active) setStoreRedemptionQr(dataUrl);
     }).catch((error) => {
-      console.error('Failed to generate store QR code:', error);
-      if (active) setStoreQr(null);
+      console.error('Failed to generate store redemption QR code:', error);
+      if (active) setStoreRedemptionQr(null);
     });
 
     return () => { active = false; };
-  }, [storeReferralCode]);
+  }, [profile?.id]);
 
   useEffect(() => {
     let active = true;
@@ -138,6 +186,15 @@ const MyStore: React.FC = () => {
         if (!active) return;
         const storeProfile = business as StoreProfile | null;
         setProfile(storeProfile);
+        setBusinessLogoUrl(null);
+        if (storeProfile) {
+          try {
+            const { data: logoData } = await axiosInstance.get('/api/business/store-logo');
+            if (active && logoData?.success) setBusinessLogoUrl(logoData.logoUrl || null);
+          } catch (error) {
+            console.warn('Could not load business logo:', error);
+          }
+        }
 
         const rawRole = String(userData?.role || user.role || 'free').toLowerCase();
         const normalizedRole = rawRole.trim().replace(/[\s-]+/g, '_');
@@ -159,17 +216,6 @@ const MyStore: React.FC = () => {
           }
         } catch (error) {
           console.warn('Could not load store package ad counts:', error);
-        }
-
-        try {
-          const { data: referralStats } = await axiosInstance.get('/api/business/referral-info');
-          if (active && referralStats?.success) {
-            setStoreReferralCode(referralStats.referralCode || null);
-            setStoreReferralPoints(Number(referralStats.phoneRegistrationPoints) || 0);
-            setStoreReferralBalance(Number(referralStats.points) || 0);
-          }
-        } catch (error) {
-          console.warn('Could not load store referral info:', error);
         }
 
         const storedUrl = storeProfile?.store_image_url || null;
@@ -247,13 +293,13 @@ const MyStore: React.FC = () => {
   const storeName = profile?.store_name?.trim() || t('my_store');
   const statusLabel = profile?.status === 'approved' ? t('store_verified') : profile?.status === 'rejected' ? t('store_needs_update') : t('store_under_review');
   const initials = storeName.slice(0, 2).toUpperCase();
-  const downloadStoreQr = async () => {
-    if (!storeQr || !profile?.id) return;
-    const fileName = `imei-safe-store-${profile.id.slice(0, 8)}.png`;
+  const downloadStoreQr = async (qrData: string | null) => {
+    if (!qrData || !profile?.id) return;
+    const fileName = `imei-safe-store-redemption-${profile.id.slice(0, 8)}.png`;
     setDownloadingStoreQr(true);
 
     try {
-      const base64Data = storeQr.split(',')[1];
+      const base64Data = qrData.split(',')[1];
       if (!base64Data) throw new Error(t('store_qr_download_error'));
 
       if (Capacitor.isNativePlatform()) {
@@ -271,7 +317,7 @@ const MyStore: React.FC = () => {
         return;
       }
 
-      const response = await fetch(storeQr);
+      const response = await fetch(qrData);
       const blob = await response.blob();
       const file = new File([blob], fileName, { type: 'image/png' });
       if (navigator.canShare?.({ files: [file] }) && navigator.share) {
@@ -300,6 +346,57 @@ const MyStore: React.FC = () => {
       toast({ title: t('store_qr_download_error_title'), description: t('store_qr_download_error'), variant: 'destructive' });
     } finally {
       setDownloadingStoreQr(false);
+    }
+  };
+
+  const handleStoreLogoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !profile?.id || !user?.id) return;
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const isImage = file.type.startsWith('image/');
+    if (!isPdf && !isImage) {
+      toast({ title: t('error'), description: 'اختر ملف صورة أو PDF صالحًا.', variant: 'destructive' });
+      return;
+    }
+    const fileSizeLimit = isPdf ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (file.size > fileSizeLimit) {
+      toast({ title: t('error'), description: `حجم الملف يتجاوز الحد المسموح (${isPdf ? '10' : '5'} ميجابايت).`, variant: 'destructive' });
+      return;
+    }
+
+    setUploadingLogo(true);
+    try {
+      const pngLogo = await prepareStoreLogo(file);
+      const { data } = await axiosInstance.put('/api/business/store-logo', pngLogo, {
+        headers: { 'Content-Type': 'application/octet-stream' },
+      });
+      if (!data?.success || !data.logoUrl || !data.storeLogoPath) {
+        throw new Error(data?.error || 'تعذر حفظ شعار المحل.');
+      }
+
+      setBusinessLogoUrl(String(data.logoUrl));
+      window.dispatchEvent(new Event('imei-safe-store-logo-updated'));
+      toast({ title: t('success'), description: 'تم رفع شعار المحل وتحديث بطاقة الإحالة.' });
+    } catch (error) {
+      console.error('Failed to upload business logo:', error);
+      const errorCode = (error as { response?: { data?: { error?: string; message?: string } } })?.response?.data?.error;
+      const errorMessage = errorCode === 'unsupported_logo_type'
+        ? 'صيغة الملف غير مدعومة. استخدم صورة أو PDF.'
+        : errorCode === 'invalid_logo_image'
+          ? 'تعذر قراءة الصورة. جرّب ملف صورة آخر.'
+          : errorCode === 'logo_file_too_large'
+            ? 'حجم الشعار بعد المعالجة أكبر من المسموح.'
+            : (error as { response?: { data?: { message?: string } } })?.response?.data?.message
+              || (error instanceof Error ? error.message : 'تعذر رفع شعار المحل.');
+      toast({
+        title: t('error'),
+        description: errorMessage,
+        variant: 'destructive',
+      });
+    } finally {
+      setUploadingLogo(false);
     }
   };
 
@@ -334,26 +431,57 @@ const MyStore: React.FC = () => {
 
         </section>
 
-        {profile?.id && <section className="order-6 mt-5 flex flex-col items-center gap-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:flex-row sm:justify-between">
-          <div className="text-center sm:text-right">
-            <div className="mb-1 flex items-center justify-center gap-2 text-sm font-bold text-slate-900 sm:justify-start"><QrCode className="h-5 w-5 text-teal-700" /><h2 className="font-black">{t('store_qr_title')}</h2></div>
-            <p className="max-w-sm text-sm font-bold text-slate-700">{t('store_qr_description')}</p>
-            <div className="mt-3 grid grid-cols-2 gap-2 text-center">
-              <div className="rounded-lg bg-emerald-50 px-3 py-2">
-                <p className="text-xs font-bold text-slate-600">نقاط الإحالة</p>
-                <p className="text-lg font-black text-emerald-700">{storeReferralBalance}</p>
-              </div>
-              <div className="rounded-lg bg-sky-50 px-3 py-2">
-                <p className="text-xs font-bold text-slate-600">لكل هاتف مسجل</p>
-                <p className="text-lg font-black text-sky-700">{storeReferralPoints}</p>
+        {profile?.id && <section className="order-3 mt-4 flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+              {businessLogoUrl
+                ? <img src={businessLogoUrl} alt={`شعار ${storeName}`} className="h-full w-full object-contain p-1" onError={() => setBusinessLogoUrl(null)} />
+                : <Store className="h-7 w-7 text-slate-400" />}
+            </div>
+            <div>
+              <h2 className="font-black text-slate-900">شعار المحل في بطاقة الإحالة</h2>
+              <p className="mt-1 text-xs font-semibold leading-5 text-slate-500">ارفع صورة أو PDF؛ عند اختيار PDF سيُستخدم محتوى الصفحة الأولى كشعار.</p>
+            </div>
+          </div>
+          <input
+            ref={logoInputRef}
+            type="file"
+            accept="image/*,application/pdf,.pdf"
+            onChange={(event) => void handleStoreLogoUpload(event)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => logoInputRef.current?.click()}
+            disabled={uploadingLogo}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-black text-white transition hover:bg-sky-800 disabled:cursor-wait disabled:opacity-60"
+          >
+            <Upload className="h-4 w-4" />
+            {uploadingLogo ? 'جارٍ رفع الشعار...' : businessLogoUrl ? 'تغيير الشعار' : 'رفع شعار المحل'}
+          </button>
+        </section>}
+
+        {profile?.id && <section className="order-6 mt-5 overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200">
+          <div className="border-b border-slate-100 px-4 py-4 sm:px-5">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-white"><QrCode className="h-5 w-5" /></span>
+              <div>
+                <h2 className="text-lg font-black text-slate-900">باركود استبدال العرض</h2>
+                <p className="text-sm font-bold text-slate-500">اعرضه للعميل لتأكيد استلام العرض واستبدال نقاطه</p>
               </div>
             </div>
-            <button type="button" onClick={() => void downloadStoreQr()} disabled={!storeQr || downloadingStoreQr} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">
-              <Download className="h-4 w-4" /> {downloadingStoreQr ? t('store_qr_preparing') : t('store_qr_download')}
-            </button>
           </div>
-          <div className="flex h-56 w-56 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white p-3">
-            {storeQr ? <img src={storeQr} alt={t('store_qr_alt', { name: storeName })} className="h-full w-full object-contain" /> : <span className="text-xs font-bold text-slate-600">{t('store_qr_generating')}</span>}
+          <div className="flex flex-col items-center gap-4 p-4 sm:flex-row sm:justify-between sm:p-5">
+            <div className="max-w-sm text-center sm:text-right">
+              <p className="text-sm font-bold leading-6 text-slate-600">يستخدم هذا الرمز فقط لتأكيد استبدال عرض المحل. باركود الإحالة موجود في زر نقاط المحل أعلى الصفحة.</p>
+              <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-black text-amber-900"><Tags className="h-4 w-4" /> استبدال نقاط العميل</div>
+              <button type="button" onClick={() => void downloadStoreQr(storeRedemptionQr)} disabled={!storeRedemptionQr || downloadingStoreQr} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">
+                <Download className="h-4 w-4" /> {downloadingStoreQr ? t('store_qr_preparing') : 'تحميل باركود الاستبدال'}
+              </button>
+            </div>
+            <div className="mx-auto flex h-52 w-52 shrink-0 items-center justify-center rounded-2xl border border-amber-100 bg-white p-3 shadow-sm">
+              {storeRedemptionQr ? <img src={storeRedemptionQr} alt={`${storeName} - باركود الاستبدال`} className="h-full w-full object-contain" /> : <span className="text-xs font-bold text-slate-500">{t('store_qr_generating')}</span>}
+            </div>
           </div>
         </section>}
 

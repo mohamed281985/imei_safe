@@ -1,6 +1,116 @@
 import crypto from 'crypto';
+import express from 'express';
+import sharp from 'sharp';
+import { fileTypeFromBuffer } from 'file-type';
+
+const LOGO_BUCKET = 'business-store-logos';
+const MAX_LOGO_BYTES = 5 * 1024 * 1024;
+
+const getStoreLogoUrl = (supabase, business) => {
+  const path = String(business.store_logo_path || '');
+  if (!path.startsWith(`${business.id}/`) || path.includes('..') || path.split('/').length !== 2) return null;
+  return supabase.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl || null;
+};
 
 export function registerReferralRoutes({ app, supabase, verifyJwtToken, sendError }) {
+  app.get('/api/business/store-logo', verifyJwtToken, async (req, res) => {
+    try {
+      const { data: business, error } = await supabase
+        .from('businesses')
+        .select('id, store_logo_path')
+        .eq('user_id', req.user.id)
+        .maybeSingle();
+      if (error) throw error;
+      if (!business) return res.status(404).json({ success: false, error: 'business_not_found' });
+
+      return res.json({
+        success: true,
+        storeLogoPath: business.store_logo_path || null,
+        logoUrl: getStoreLogoUrl(supabase, business),
+      });
+    } catch (error) {
+      console.error('/api/business/store-logo GET error:', error);
+      return sendError(res, 500, 'تعذر تحميل شعار المحل', error);
+    }
+  });
+
+  app.put(
+    '/api/business/store-logo',
+    verifyJwtToken,
+    express.raw({ type: 'application/octet-stream', limit: MAX_LOGO_BYTES }),
+    async (req, res) => {
+      let uploadedPath = '';
+      try {
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          return res.status(400).json({ success: false, error: 'logo_file_required' });
+        }
+
+        const detectedType = await fileTypeFromBuffer(req.body);
+        if (!detectedType?.mime.startsWith('image/')) {
+          return res.status(415).json({ success: false, error: 'unsupported_logo_type' });
+        }
+
+        let normalizedLogo;
+        try {
+          normalizedLogo = await sharp(req.body, { limitInputPixels: 16000000 })
+            .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
+            .png({ compressionLevel: 9 })
+            .toBuffer();
+        } catch (imageError) {
+          console.warn('Invalid or unsupported business logo image:', imageError);
+          return res.status(400).json({ success: false, error: 'invalid_logo_image' });
+        }
+        if (normalizedLogo.length > MAX_LOGO_BYTES) {
+          return res.status(413).json({ success: false, error: 'logo_file_too_large' });
+        }
+
+        const { data: business, error: businessError } = await supabase
+          .from('businesses')
+          .select('id, user_id, store_logo_path')
+          .eq('user_id', req.user.id)
+          .maybeSingle();
+        if (businessError) throw businessError;
+        if (!business) return res.status(404).json({ success: false, error: 'business_not_found' });
+
+        uploadedPath = `${business.id}/${crypto.randomUUID()}.png`;
+        const { error: uploadError } = await supabase.storage
+          .from(LOGO_BUCKET)
+          .upload(uploadedPath, normalizedLogo, {
+            contentType: 'image/png',
+            cacheControl: '86400',
+            upsert: false,
+          });
+        if (uploadError) throw uploadError;
+
+        const { data: updatedBusiness, error: updateError } = await supabase
+          .from('businesses')
+          .update({ store_logo_path: uploadedPath })
+          .eq('id', business.id)
+          .eq('user_id', req.user.id)
+          .select('store_logo_path')
+          .maybeSingle();
+        if (updateError) throw updateError;
+        if (!updatedBusiness) throw new Error('Business logo update affected no rows');
+
+        const oldPath = String(business.store_logo_path || '');
+        if (oldPath && oldPath !== uploadedPath && oldPath.startsWith(`${business.id}/`) && !oldPath.includes('..')) {
+          const { error: removeError } = await supabase.storage.from(LOGO_BUCKET).remove([oldPath]);
+          if (removeError) console.warn('Could not remove previous business logo:', removeError.message);
+        }
+
+        const logoUrl = getStoreLogoUrl(supabase, { ...business, store_logo_path: uploadedPath });
+        return res.json({ success: true, storeLogoPath: uploadedPath, logoUrl });
+      } catch (error) {
+        if (uploadedPath) {
+          const { error: cleanupError } = await supabase.storage.from(LOGO_BUCKET).remove([uploadedPath]);
+          if (cleanupError) console.warn('Could not clean up failed business logo upload:', cleanupError.message);
+        }
+        console.error('/api/business/store-logo error:', error);
+        return sendError(res, 500, 'تعذر حفظ شعار المحل', error);
+      }
+    }
+  );
+
   app.get('/api/referral/resolve/:code', async (req, res) => {
     try {
       const code = String(req.params.code || '').trim();
@@ -10,7 +120,7 @@ export function registerReferralRoutes({ app, supabase, verifyJwtToken, sendErro
 
       const { data: business, error } = await supabase
         .from('businesses')
-        .select('id, store_name, store_image_url, website_url, referral_enabled, referral_phone_points, status')
+        .select('id, store_name, store_logo_path, website_url, referral_enabled, referral_phone_points, status')
         .eq('referral_code', code)
         .maybeSingle();
 
@@ -24,7 +134,7 @@ export function registerReferralRoutes({ app, supabase, verifyJwtToken, sendErro
         business: {
           id: business.id,
           name: business.store_name || '',
-          logoUrl: business.store_image_url || null,
+          logoUrl: getStoreLogoUrl(supabase, business),
           websiteUrl: business.website_url || null,
           phoneRegistrationPoints: Number(business.referral_phone_points) || 0
         }
@@ -39,7 +149,7 @@ export function registerReferralRoutes({ app, supabase, verifyJwtToken, sendErro
     try {
       const { data: business, error: businessError } = await supabase
         .from('businesses')
-        .select('id, store_name, store_image_url, website_url, status, referral_code, referral_enabled, referral_phone_points')
+        .select('id, store_name, store_logo_path, website_url, status, referral_code, referral_enabled, referral_phone_points')
         .eq('user_id', req.user.id)
         .maybeSingle();
 
@@ -77,7 +187,7 @@ export function registerReferralRoutes({ app, supabase, verifyJwtToken, sendErro
         business: {
           id: business.id,
           name: business.store_name || '',
-          logoUrl: business.store_image_url || null,
+          logoUrl: getStoreLogoUrl(supabase, business),
           websiteUrl: business.website_url || null,
           status: business.status || null
         }
