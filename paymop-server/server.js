@@ -3346,6 +3346,7 @@ app.get('/api/ads/my-promo-subscription', verifyJwtToken, async (req, res) => {
 });
 
 app.get('/api/ads/package-remaining', verifyJwtToken, async (req, res) => {
+  let failureStage = 'user_lookup';
   try {
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
@@ -3392,6 +3393,7 @@ app.get('/api/ads/package-remaining', verifyJwtToken, async (req, res) => {
     }
 
     // 2) Resolve this exact plan's shop-ad quota.
+    failureStage = 'plan_lookup';
     const { data: planRow, error: planError } = await supabase
       .from('plans')
       .select('type, Publish_Ad, duration_days')
@@ -3406,12 +3408,14 @@ app.get('/api/ads/package-remaining', verifyJwtToken, async (req, res) => {
     const planDuration = Number(planRow.duration_days) > 0 ? Number(planRow.duration_days) : 30;
 
     // 3) Promo subscriptions receive a fresh Publish_Ad quota each month.
+    failureStage = 'promo_quota_refresh';
     const promoCycle = await refreshPromoQuotaCycle(userId, normalizedRole, req.user?.email, now);
     let packageStartDate = promoCycle?.startsAt || null;
     const packageEndDate = promoCycle?.endsAt || userData.expires_at || null;
     const monthlyQuotaRenewsAt = promoCycle?.renewsAt || null;
 
     if (!packageStartDate) {
+      failureStage = 'latest_payment_lookup';
       const { data: latestPaid, error: latestErr } = await supabase
         .from('ads_payment')
         .select('payment_date')
@@ -3440,6 +3444,7 @@ app.get('/api/ads/package-remaining', verifyJwtToken, async (req, res) => {
     // 5) Count only shop ads published through the package quota.
     let currentAdsCount = 0;
     if (packageStartDate) {
+      failureStage = 'package_ads_count';
       let adsQuery = supabase
         .from('ads_payment')
         .select('id, status, upload_date')
@@ -3468,6 +3473,7 @@ app.get('/api/ads/package-remaining', verifyJwtToken, async (req, res) => {
 
     console.log(`[PACKAGE-REMAINING] userId=${userId} | maxAdsAllowed=${maxAdsAllowed} | currentAdsCount=${currentAdsCount} | remainingAds=${remainingAds} | daysRemaining=${daysRemaining}`);
 
+    failureStage = 'response';
     return res.json({
       ok: true,
       isPackageUser: true,
@@ -3479,7 +3485,7 @@ app.get('/api/ads/package-remaining', verifyJwtToken, async (req, res) => {
       monthlyQuotaRenewsAt
     });
   } catch (e) {
-    console.error('Error in /api/ads/package-remaining:', e);
+    console.error(`Error in /api/ads/package-remaining [${failureStage}]:`, e);
     return res.status(500).json({ error: 'Server error' });
   }
 });

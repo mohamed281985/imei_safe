@@ -165,7 +165,11 @@ const PublishAd: React.FC = () => {
       });
 
       if (!resp.ok) {
-        console.error('Failed to fetch package remaining:', resp.status);
+        const errorDetails = await resp.json().catch(() => null);
+        console.error('Failed to fetch package remaining:', {
+          status: resp.status,
+          error: errorDetails?.error || 'No error details returned',
+        });
         return;
       }
 

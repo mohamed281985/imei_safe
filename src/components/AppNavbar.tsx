@@ -35,6 +35,47 @@ const imageUrlToDataUrl = async (url: string): Promise<string> => {
   });
 };
 
+const referralCardExtensions = ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'bmp', 'svg'] as const;
+
+const imageBlobToPngDataUrl = async (blob: Blob): Promise<string> => {
+  const imageUrl = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('تعذر فتح صورة قالب بطاقة الإحالة.'));
+      image.src = imageUrl;
+    });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    if (!context || !canvas.width || !canvas.height) {
+      throw new Error('تعذر تجهيز صورة قالب بطاقة الإحالة.');
+    }
+
+    context.drawImage(image, 0, 0);
+    return canvas.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+};
+
+const loadReferralCardBackground = async (): Promise<string> => {
+  for (const extension of referralCardExtensions) {
+    const response = await fetch(`/images/store-referral-card.${extension}`);
+    if (response.status === 404) continue;
+    if (!response.ok) throw new Error(`تعذر تحميل قالب بطاقة الإحالة (${response.status}).`);
+
+    const blob = await response.blob();
+    if (!blob.type.startsWith('image/')) continue;
+    return imageBlobToPngDataUrl(blob);
+  }
+
+  throw new Error('ضع صورة القالب في public/images باسم store-referral-card وبإحدى صيغ الصور المدعومة.');
+};
+
 const addContainedPdfImage = (doc: jsPDF, dataUrl: string, x: number, y: number, width: number, height: number) => {
   const image = doc.getImageProperties(dataUrl);
   const scale = Math.min(width / image.width, height / image.height);
@@ -176,12 +217,14 @@ const AppNavbar: React.FC = () => {
     setDownloadingReferralPdf(true);
 
     try {
+      const cardBackground = await loadReferralCardBackground();
+      const backgroundSize = new jsPDF().getImageProperties(cardBackground);
       const pageWidth = 108;
-      const pageHeight = 160;
+      const pageHeight = pageWidth * backgroundSize.height / backgroundSize.width;
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [pageWidth, pageHeight] });
       await loadArabicFontSafe(doc);
 
-      const appLogoDataUrl = await imageUrlToDataUrl('/images/imei-logo.png');
+      doc.addImage(cardBackground, 'PNG', 0, 0, pageWidth, pageHeight);
       let storeLogoDataUrl: string | null = null;
       try {
         if (storeLogoUrl) storeLogoDataUrl = await imageUrlToDataUrl(storeLogoUrl);
@@ -189,137 +232,19 @@ const AppNavbar: React.FC = () => {
         console.warn('Could not load store logo for referral card:', error);
       }
 
-      const navy = [12, 31, 57] as const;
-      const blue = [25, 126, 190] as const;
-      const cyan = [31, 190, 225] as const;
-      const orange = [239, 112, 24] as const;
       const center = pageWidth / 2;
-
-      doc.setFillColor(244, 249, 255);
-      doc.rect(0, 0, pageWidth, pageHeight, 'F');
-      doc.setFillColor(225, 243, 255);
-      doc.ellipse(6, 1, 25, 13, 'F');
-      doc.setFillColor(255, 238, 219);
-      doc.ellipse(102, 3, 12, 15, 'F');
-      addContainedPdfImage(doc, appLogoDataUrl, 34, 3, 40, 17);
-
-      doc.setTextColor(...navy);
-      doc.setFontSize(17);
-      doc.text(processArabicTextWithEncoding('سجّل موبايلك الآن'), center, 29, { align: 'center' });
-      doc.setTextColor(...blue);
-      doc.setFontSize(10.5);
-      doc.text(processArabicTextWithEncoding('لحماية هاتفك وإثبات ملكيته'), center, 37, { align: 'center' });
-      doc.setDrawColor(...orange);
-      doc.setLineWidth(0.7);
-      doc.line(15, 36, 24, 36);
-      doc.line(84, 36, 93, 36);
-
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(...cyan);
-      doc.setLineWidth(1);
-      doc.roundedRect(20, 41, 68, 18, 9, 9, 'FD');
+      const qrSize = Math.min(pageWidth * 0.525, pageHeight * 0.35217);
+      const qrY = pageHeight * 0.32323;
       if (storeLogoDataUrl) {
-        addContainedPdfImage(doc, storeLogoDataUrl, 26, 42.5, 56, 15);
+        addContainedPdfImage(doc, storeLogoDataUrl, 61.5, 1.5, 42.9, 27.2);
       } else {
-        doc.setTextColor(...navy);
-        doc.setFontSize(10);
-        doc.text(processArabicTextWithEncoding(storeName || 'متجر IMEI SAFE'), center, 52, { align: 'center', maxWidth: 60 });
+        doc.setTextColor(12, 31, 57);
+        doc.setFontSize(7);
+        doc.text(processArabicTextWithEncoding(storeName || 'متجر IMEI SAFE'), 104.5, 11, { align: 'right', maxWidth: 42 });
       }
 
-      doc.setFillColor(237, 246, 255);
-      doc.setDrawColor(216, 231, 247);
-      doc.setLineWidth(0.45);
-      doc.roundedRect(13, 60, 82, 47, 7, 7, 'FD');
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(32, 60, 44, 44, 3, 3, 'F');
-      doc.addImage(storeReferralQr, 'PNG', 35, 63, 38, 38);
-      doc.setLineWidth(1.7);
-      doc.setDrawColor(...cyan);
-      doc.line(30, 68, 30, 60);
-      doc.line(30, 60, 39, 60);
-      doc.line(69, 60, 78, 60);
-      doc.line(78, 60, 78, 68);
-      doc.line(30, 96, 30, 104);
-      doc.line(30, 104, 39, 104);
-      doc.setDrawColor(...orange);
-      doc.line(69, 104, 78, 104);
-      doc.line(78, 96, 78, 104);
-
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(207, 226, 245);
-      doc.roundedRect(20, 109, 68, 11, 5, 5, 'FD');
-      doc.setDrawColor(...orange);
-      doc.setLineWidth(1.1);
-      doc.roundedRect(24, 112, 5, 5, 1, 1, 'S');
-      doc.setTextColor(...navy);
-      doc.setFontSize(8);
-      doc.text(processArabicTextWithEncoding('امسح الرمز'), 80, 113.8, { align: 'right' });
-      doc.setTextColor(...blue);
-      doc.setFontSize(6.5);
-      doc.text(processArabicTextWithEncoding('لتحميل التطبيق والتسجيل'), 80, 118, { align: 'right' });
-
-      doc.setDrawColor(153, 191, 224);
-      doc.setLineWidth(0.3);
-      doc.line(36, 133, 36, 146);
-      doc.line(72, 133, 72, 146);
-
-      doc.setDrawColor(...blue);
-      doc.setLineWidth(0.8);
-      doc.roundedRect(83, 133, 5, 8, 1, 1, 'S');
-      doc.line(85, 139.5, 86, 139.5);
-      doc.setTextColor(...navy);
-      doc.setFontSize(7.5);
-      doc.text(processArabicTextWithEncoding('تسجيل الهاتف'), 85.5, 146, { align: 'center' });
-
-      doc.setDrawColor(...blue);
-      doc.line(52, 136, 60, 136);
-      doc.line(60, 136, 58, 134);
-      doc.line(60, 136, 58, 138);
-      doc.setDrawColor(...orange);
-      doc.line(60, 140, 52, 140);
-      doc.line(52, 140, 54, 138);
-      doc.line(52, 140, 54, 142);
-      doc.setTextColor(...navy);
-      doc.setFontSize(7.5);
-      doc.text(processArabicTextWithEncoding('نقل الملكية'), 56, 146, { align: 'center' });
-
-      doc.setDrawColor(...orange);
-      doc.setLineWidth(0.8);
-      doc.line(16, 134, 20, 132);
-      doc.line(20, 132, 24, 134);
-      doc.line(24, 134, 23, 139);
-      doc.line(23, 139, 20, 142);
-      doc.line(20, 142, 17, 139);
-      doc.line(17, 139, 16, 134);
-      doc.setDrawColor(255, 255, 255);
-      doc.line(18, 137, 19.5, 138.5);
-      doc.line(19.5, 138.5, 22, 135.5);
-      doc.setTextColor(...navy);
-      doc.setFontSize(7.5);
-      doc.text(processArabicTextWithEncoding('بلاغ فقد'), 20, 146, { align: 'center' });
-
-      doc.setTextColor(...navy);
-      doc.setFontSize(6);
-      doc.text(processArabicTextWithEncoding('رمز الإحالة'), center, 123, { align: 'center' });
-      doc.setFillColor(237, 246, 255);
-      doc.setDrawColor(216, 231, 247);
-      doc.roundedRect(8, 124.5, 92, 7, 2, 2, 'FD');
-      doc.setTextColor(...navy);
-      doc.setFontSize(7);
-      doc.text(storeReferralCode, center, 129.2, { align: 'center', maxWidth: 88 });
-
-      doc.setFillColor(...navy);
-      doc.rect(2.5, 149, pageWidth - 5, 8.5, 'F');
-      doc.setFillColor(...blue);
-      doc.rect(2.5, 149, 51, 0.8, 'F');
-      doc.setFillColor(...orange);
-      doc.rect(54, 149, 51.5, 0.8, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(8.5);
-      doc.text('app.imeisafe.me', center, 153.7, { align: 'center' });
-      doc.setTextColor(203, 213, 225);
-      doc.setFontSize(5.5);
-      doc.text(processArabicTextWithEncoding('تطبيق مجتمعي وليس جهة رسمية'), center, 156.5, { align: 'center' });
+      const qrX = (pageWidth - qrSize) / 2;
+      doc.addImage(storeReferralQr, 'PNG', qrX, qrY, qrSize, qrSize);
 
       const fileName = `imei-safe-referral-${storeReferralCode}.pdf`;
       if (Capacitor.isNativePlatform()) {
@@ -619,6 +544,10 @@ const AppNavbar: React.FC = () => {
                 {downloadingReferralPdf ? 'جارٍ تجهيز البطاقة...' : 'تحميل بطاقة الإحالة PDF'}
               </Button>
               {storeReferralError && <Button type="button" onClick={() => void openStoreReferral()} className="w-full rounded-xl bg-teal-700 font-bold text-white hover:bg-teal-800">إعادة المحاولة</Button>}
+              <p className="text-center text-xs leading-5 text-slate-500">
+                ضع صورة قالب البطاقة داخل <span dir="ltr">public/images</span> باسم <span dir="ltr">store-referral-card</span>.
+                الصيغ المدعومة: PNG، JPG، WebP، AVIF، GIF، BMP، SVG.
+              </p>
             </div>
           </DialogContent>
         </Dialog>
