@@ -3396,16 +3396,22 @@ app.get('/api/ads/package-remaining', verifyJwtToken, async (req, res) => {
     failureStage = 'plan_lookup';
     const { data: planRow, error: planError } = await supabase
       .from('plans')
-      .select('type, Publish_Ad, duration_days')
+      .select('*')
       .eq('type', normalizedRole)
       .maybeSingle();
     if (planError) throw planError;
 
-    const maxAdsAllowed = planRow?.Publish_Ad == null ? Number.NaN : Number(planRow.Publish_Ad);
+    const publishAdsQuota = planRow?.Publish_Ad
+      ?? planRow?.publish_ad
+      ?? planRow?.PublishAd
+      ?? planRow?.publishAd
+      ?? planRow?.publish_ads;
+    const maxAdsAllowed = publishAdsQuota == null ? Number.NaN : Number(publishAdsQuota);
     if (!planRow || !Number.isFinite(maxAdsAllowed) || maxAdsAllowed < 0) {
       return res.status(500).json({ error: 'تعذر تحديد الحد الأقصى لإعلانات الباقة' });
     }
-    const planDuration = Number(planRow.duration_days) > 0 ? Number(planRow.duration_days) : 30;
+    const rawPlanDuration = planRow.duration_days ?? planRow.Duration_Days;
+    const planDuration = Number(rawPlanDuration) > 0 ? Number(rawPlanDuration) : 30;
 
     // 3) Promo subscriptions receive a fresh Publish_Ad quota each month.
     failureStage = 'promo_quota_refresh';
