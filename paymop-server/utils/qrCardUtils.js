@@ -97,7 +97,10 @@ const getApprovedStoreLogoBuffer = async (supabase, businessId) => {
   if (downloadError) throw downloadError;
   if (!logoFile) throw new Error('Approved business logo was not found.');
 
-  return Buffer.from(await logoFile.arrayBuffer());
+  return {
+    buffer: Buffer.from(await logoFile.arrayBuffer()),
+    fingerprint: crypto.createHash('sha256').update(logoPath).digest('hex').slice(0, 12)
+  };
 };
 
 export const generateRecoveryCard = async ({ qrUrl, deviceCode, storeLogoBuffer = null }) => {
@@ -225,31 +228,38 @@ export const createOrRefreshRecoveryCard = async (
   registeredPhone,
   { forceRefresh = false, storeLogoBusinessId = null, lookupStoreReferral = false } = {}
 ) => {
-  const shouldRefresh = forceRefresh || !registeredPhone.qr_token || !registeredPhone.device_code || !registeredPhone.qr_card_url;
+  const shouldRotateQr = forceRefresh || !registeredPhone.qr_token || !registeredPhone.device_code;
 
-  const token = shouldRefresh ? generateQrToken() : registeredPhone.qr_token;
-  const deviceCode = shouldRefresh ? generateDeviceCode() : registeredPhone.device_code;
+  const token = shouldRotateQr ? generateQrToken() : registeredPhone.qr_token;
+  const deviceCode = shouldRotateQr ? generateDeviceCode() : registeredPhone.device_code;
   const qrUrl = `${RECOVERY_BASE_URL}/found/${token}`;
-  const filePath = `qr-cards/${token}.png`;
 
-  let approvedStoreLogo = null;
-  try {
-    let businessId = storeLogoBusinessId;
-    if (!businessId && lookupStoreReferral) {
-      businessId = await getActiveStoreReferralBusinessId(supabase, registeredPhone.id);
-    }
-    if (businessId) approvedStoreLogo = await getApprovedStoreLogoBuffer(supabase, businessId);
-  } catch (logoError) {
-    console.warn('Could not load approved referral store logo for recovery card:', logoError);
+  let businessId = storeLogoBusinessId;
+  if (!businessId && lookupStoreReferral) {
+    businessId = await getActiveStoreReferralBusinessId(supabase, registeredPhone.id);
+  }
+  const approvedStoreLogo = businessId
+    ? await getApprovedStoreLogoBuffer(supabase, businessId)
+    : null;
+  const filePath = approvedStoreLogo
+    ? `qr-cards/${token}-logo-${approvedStoreLogo.fingerprint}.png`
+    : `qr-cards/${token}.png`;
+  const previousPath = normalizeStoragePath(registeredPhone.qr_card_url);
+
+  if (
+    !shouldRotateQr
+    && previousPath === filePath
+    && registeredPhone.qr_card_url
+  ) {
+    return registeredPhone;
   }
 
-  const cardBuffer = await generateRecoveryCard({ qrUrl, deviceCode, storeLogoBuffer: approvedStoreLogo });
+  const cardBuffer = await generateRecoveryCard({
+    qrUrl,
+    deviceCode,
+    storeLogoBuffer: approvedStoreLogo?.buffer || null
+  });
   await uploadCard(supabase, filePath, cardBuffer);
-
-  const previousPath = forceRefresh ? normalizeStoragePath(registeredPhone.qr_card_url) : null;
-  if (forceRefresh && previousPath && previousPath !== filePath) {
-    await deleteOldCard(supabase, previousPath);
-  }
 
   const { data, error } = await supabase
     .from('registered_phones')
@@ -267,6 +277,10 @@ export const createOrRefreshRecoveryCard = async (
     throw error;
   }
 
+  if (previousPath && previousPath !== filePath) {
+    await deleteOldCard(supabase, previousPath);
+  }
+
   return data;
 };
 
@@ -280,22 +294,10 @@ export const reissueRecoveryCardImage = async (supabase, registeredPhone) => {
     throw new Error('Registered phone has an invalid recovery card storage path.');
   }
 
-  const qrUrl = `${RECOVERY_BASE_URL}/found/${registeredPhone.qr_token}`;
-  let approvedStoreLogo = null;
-  try {
-    const businessId = await getActiveStoreReferralBusinessId(supabase, registeredPhone.id);
-    if (businessId) approvedStoreLogo = await getApprovedStoreLogoBuffer(supabase, businessId);
-  } catch (logoError) {
-    console.warn('Could not load approved referral store logo for recovery card reissue:', logoError);
-  }
-  const cardBuffer = await generateRecoveryCard({
-    qrUrl,
-    deviceCode: registeredPhone.device_code,
-    storeLogoBuffer: approvedStoreLogo
+  const updatedPhone = await createOrRefreshRecoveryCard(supabase, registeredPhone, {
+    lookupStoreReferral: true
   });
-
-  await uploadCard(supabase, storagePath, cardBuffer);
-  return storagePath;
+  return updatedPhone?.qr_card_url || storagePath;
 };
 
 export const getRecoveryCard = async (supabase, registeredPhone) => {

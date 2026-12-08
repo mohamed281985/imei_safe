@@ -7501,7 +7501,7 @@ app.post('/api/register-phone', verifyJwtToken, async (req, res) => {
       if (insertedPhone && insertedPhone.id) {
         recoveryCard = await createOrRefreshRecoveryCard(supabase, insertedPhone, {
           forceRefresh: false,
-          storeLogoBusinessId: referralReward?.success === true ? referralReward.business_id : null
+          lookupStoreReferral: Boolean(referralCode)
         });
       }
     } catch (qrError) {
