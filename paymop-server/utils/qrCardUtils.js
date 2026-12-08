@@ -10,6 +10,10 @@ const BUSINESS_LOGO_BUCKET = 'business-store-logos';
 const RECOVERY_BASE_URL = 'https://app.imeisafe.me';
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 1800;
+const RECOVERY_CARD_LOGO_SCALE = 1.3;
+const RECOVERY_CARD_LAYOUT_VERSION = 2;
+const TEMPLATE_BASE_WIDTH = 704;
+const TEMPLATE_BASE_HEIGHT = 1493;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -99,7 +103,11 @@ const getApprovedStoreLogoBuffer = async (supabase, businessId) => {
 
   return {
     buffer: Buffer.from(await logoFile.arrayBuffer()),
-    fingerprint: crypto.createHash('sha256').update(logoPath).digest('hex').slice(0, 12)
+    fingerprint: crypto
+      .createHash('sha256')
+      .update(`${logoPath}|${RECOVERY_CARD_LOGO_SCALE}|${RECOVERY_CARD_LAYOUT_VERSION}`)
+      .digest('hex')
+      .slice(0, 12)
   };
 };
 
@@ -115,18 +123,27 @@ export const generateRecoveryCard = async ({ qrUrl, deviceCode, storeLogoBuffer 
           background: '#f8fafc'
         }
       }).png().toBuffer();
+  const backgroundMetadata = await sharp(background).metadata();
+  if (!backgroundMetadata.width || !backgroundMetadata.height) {
+    throw new Error('Recovery card template dimensions are unavailable.');
+  }
+  const scaleX = backgroundMetadata.width / TEMPLATE_BASE_WIDTH;
+  const scaleY = backgroundMetadata.height / TEMPLATE_BASE_HEIGHT;
+  const elementScale = Math.min(scaleX, scaleY);
 
   // تحديد مكان وضع رمز QR في القالب (في المكان المخصص له)
   const qrPosition = {
-    left: 149, // توسيط QR داخل المربع الأبيض
-    top: 532
+    left: Math.round(149 * scaleX),
+    top: Math.round(532 * scaleY)
   };
 
   // إنشاء صورة لمعرف الجهاز كنص واضح باستخدام SVG
+  const deviceCodeWidth = Math.round(400 * scaleX);
+  const deviceCodeHeight = Math.round(100 * scaleY);
   const svgText = `
-    <svg width="400" height="100" xmlns="http://www.w3.org/2000/svg">
+    <svg width="${deviceCodeWidth}" height="${deviceCodeHeight}" xmlns="http://www.w3.org/2000/svg">
       <rect width="100%" height="100%" fill="rgba(255,255,255,0)" />
-      <text x="50%" y="50%" font-family="Arial, sans-serif" font-size="25" font-weight="bold" fill="#000000" text-anchor="middle" dominant-baseline="middle">
+      <text x="50%" y="50%" font-family="Arial, sans-serif" font-size="${Math.round(25 * scaleY)}" font-weight="bold" fill="#000000" text-anchor="middle" dominant-baseline="middle">
         ${deviceCode}
       </text>
     </svg>
@@ -135,11 +152,12 @@ export const generateRecoveryCard = async ({ qrUrl, deviceCode, storeLogoBuffer 
 
   // تحديد مكان وضع رمز الجهاز في القالب (أسفل المنتصف)
   const deviceCodePosition = {
-    left: 300, // موضع X لرمز الجهاز في القالب (تمركز أفقي)
-    top: 1180
+    left: Math.round(300 * scaleX),
+    top: Math.round(1180 * scaleY)
   };
+  const qrSize = Math.round(405 * elementScale);
   const resizedQr = await sharp(qrBuffer)
-    .resize(405, 405)
+    .resize(qrSize, qrSize)
     .png()
     .toBuffer();
   const composites = [
@@ -156,14 +174,8 @@ export const generateRecoveryCard = async ({ qrUrl, deviceCode, storeLogoBuffer 
   ];
 
   if (storeLogoBuffer) {
-    const backgroundMetadata = await sharp(background).metadata();
-    if (!backgroundMetadata.width || !backgroundMetadata.height) {
-      throw new Error('Recovery card template dimensions are unavailable.');
-    }
-
-    const logoScale = 1.3;
-    const maxLogoWidth = Math.round(backgroundMetadata.width * 0.28 * logoScale);
-    const maxLogoHeight = Math.round(backgroundMetadata.height * 0.08 * logoScale);
+    const maxLogoWidth = Math.round(backgroundMetadata.width * 0.28 * RECOVERY_CARD_LOGO_SCALE);
+    const maxLogoHeight = Math.round(backgroundMetadata.height * 0.08 * RECOVERY_CARD_LOGO_SCALE);
     const resizedLogo = await sharp(storeLogoBuffer, { limitInputPixels: 16000000 })
       .resize(maxLogoWidth, maxLogoHeight, { fit: 'inside' })
       .png()
