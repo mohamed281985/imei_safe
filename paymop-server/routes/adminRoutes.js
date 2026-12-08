@@ -688,9 +688,8 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
     try {
       const { data, error } = await supabase
         .from('businesses')
-        .select('id, user_id, store_name, pending_store_logo_path, store_logo_review_status, store_logo_submitted_at')
-        .eq('store_logo_review_status', 'pending')
-        .not('pending_store_logo_path', 'is', null)
+        .select('id, user_id, store_name, store_logo_path, pending_store_logo_path, reviewed_store_logo_path, store_logo_review_status, store_logo_submitted_at, store_logo_reviewed_at')
+        .or('store_logo_review_status.neq.approved,store_logo_path.not.is.null,pending_store_logo_path.not.is.null,reviewed_store_logo_path.not.is.null')
         .order('store_logo_submitted_at', { ascending: false })
         .limit(500);
       if (error) throw error;
@@ -700,7 +699,14 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         user_id: business.user_id,
         store_name: business.store_name,
         submitted_at: business.store_logo_submitted_at,
-        logo_url: getPublicBusinessLogoUrl(business, business.pending_store_logo_path),
+        reviewed_at: business.store_logo_reviewed_at,
+        status: business.store_logo_review_status,
+        logo_url: getPublicBusinessLogoUrl(
+          business,
+          business.store_logo_review_status === 'pending'
+            ? business.pending_store_logo_path
+            : business.reviewed_store_logo_path || business.store_logo_path
+        ),
       }));
       return res.json({ success: true, logos });
     } catch (error) {
@@ -722,7 +728,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
 
       const { data: business, error: businessError } = await supabase
         .from('businesses')
-        .select('id, user_id, store_name, store_logo_path, pending_store_logo_path, store_logo_review_status')
+        .select('id, user_id, store_name, store_logo_path, pending_store_logo_path, reviewed_store_logo_path, store_logo_review_status')
         .eq('id', businessId)
         .maybeSingle();
       if (businessError) throw businessError;
@@ -739,6 +745,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
       const update = {
         store_logo_review_status: decision,
         pending_store_logo_path: null,
+        reviewed_store_logo_path: pendingPath,
         store_logo_reviewed_at: reviewedAt,
         store_logo_reviewed_by: req.user.id,
       };
@@ -750,7 +757,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         .eq('id', business.id)
         .eq('store_logo_review_status', 'pending')
         .eq('pending_store_logo_path', pendingPath)
-        .select('id, store_name, store_logo_path, store_logo_review_status')
+        .select('id, store_name, store_logo_path, reviewed_store_logo_path, store_logo_review_status')
         .maybeSingle();
       if (updateError) throw updateError;
       if (!updatedBusiness) return res.status(409).json({ success: false, error: 'تمت مراجعة الشعار بالفعل' });
@@ -761,9 +768,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         itemType: 'store_logo',
       });
 
-      const pathToRemove = decision === 'approved'
-        ? String(business.store_logo_path || '')
-        : pendingPath;
+      const pathToRemove = decision === 'approved' ? String(business.store_logo_path || '') : '';
       if (
         pathToRemove
         && pathToRemove !== updatedBusiness.store_logo_path
@@ -785,7 +790,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
           status: updatedBusiness.store_logo_review_status,
           logo_url: updatedBusiness.store_logo_review_status === 'approved'
             ? getPublicBusinessLogoUrl(updatedBusiness, updatedBusiness.store_logo_path)
-            : null,
+            : getPublicBusinessLogoUrl(updatedBusiness, updatedBusiness.reviewed_store_logo_path),
         },
         notification_result: notificationResult,
       });
