@@ -161,8 +161,9 @@ export const generateRecoveryCard = async ({ qrUrl, deviceCode, storeLogoBuffer 
       throw new Error('Recovery card template dimensions are unavailable.');
     }
 
-    const maxLogoWidth = Math.round(backgroundMetadata.width * 0.28);
-    const maxLogoHeight = Math.round(backgroundMetadata.height * 0.08);
+    const logoScale = 1.3;
+    const maxLogoWidth = Math.round(backgroundMetadata.width * 0.28 * logoScale);
+    const maxLogoHeight = Math.round(backgroundMetadata.height * 0.08 * logoScale);
     const resizedLogo = await sharp(storeLogoBuffer, { limitInputPixels: 16000000 })
       .resize(maxLogoWidth, maxLogoHeight, { fit: 'inside' })
       .png()
