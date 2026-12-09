@@ -37,6 +37,8 @@ alter table public.business_offers
   add column if not exists countries text;
 alter table public.business_offers
   add column if not exists currency_symbol text not null default 'EGP';
+alter table public.business_offers
+  add column if not exists deleted_at timestamptz;
 
 alter table public.business_offers
   drop column if exists available_quantity;
@@ -66,12 +68,12 @@ alter table public.business_offer_images enable row level security;
 drop policy if exists "Businesses can view their own offers" on public.business_offers;
 create policy "Businesses can view their own offers"
   on public.business_offers for select to authenticated
-  using (user_id = auth.uid());
+  using (user_id = auth.uid() and deleted_at is null);
 
 drop policy if exists "Approved offers are publicly viewable" on public.business_offers;
 create policy "Approved offers are publicly viewable"
   on public.business_offers for select to anon, authenticated
-  using (status = 'approved' and is_active = true and expires_at > now());
+  using (status = 'approved' and is_active = true and expires_at > now() and deleted_at is null);
 
 drop policy if exists "Businesses can view their own offer images" on public.business_offer_images;
 create policy "Businesses can view their own offer images"
@@ -79,7 +81,7 @@ create policy "Businesses can view their own offer images"
   using (
     exists (
       select 1 from public.business_offers offer
-      where offer.id = offer_id and offer.user_id = auth.uid()
+      where offer.id = offer_id and offer.user_id = auth.uid() and offer.deleted_at is null
     )
   );
 
@@ -93,6 +95,7 @@ create policy "Approved offer images are publicly viewable"
         and offer.status = 'approved'
         and offer.is_active = true
         and offer.expires_at > now()
+        and offer.deleted_at is null
     )
   );
 

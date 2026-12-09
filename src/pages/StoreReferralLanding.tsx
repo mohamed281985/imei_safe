@@ -32,7 +32,7 @@ const StoreReferralLanding: React.FC = () => {
         setStoreName(data?.business?.name || '');
 
         if (Capacitor.isNativePlatform()) {
-          navigate('/register-phone', { replace: true });
+          navigate('/', { replace: true });
           return;
         }
 

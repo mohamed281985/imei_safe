@@ -3,13 +3,15 @@ import PageContainer from '../components/PageContainer';
 import { useLanguage } from '../contexts/LanguageContext';
 import { Button } from '@/components/ui/button';
 import { Info, Share2, MapPin, Globe, List, Target, Users, TrendingUp, CheckCircle2, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 
 const CreateAdvertisement: React.FC = () => {
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
+  const referralPointsQuery = searchParams.get('useReferralPoints') === '1' ? '?useReferralPoints=1' : '';
 
   return (
     <PageContainer>
@@ -44,7 +46,7 @@ const CreateAdvertisement: React.FC = () => {
 
             <div className="mt-6 grid gap-3">
               <Button
-                onClick={() => navigate('/publish-ad')}
+                onClick={() => navigate(`/publish-ad${referralPointsQuery}`)}
                 className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-500 text-base font-black text-white shadow-sm hover:bg-orange-600"
               >
                 <Share2 className="h-4 w-4" />
@@ -160,7 +162,7 @@ const CreateAdvertisement: React.FC = () => {
               <X className="ml-2 w-4 h-4" />
               {t('close')}
             </Button>
-            <Button onClick={() => { setIsDetailsModalOpen(false); navigate('/publish-ad'); }} className="bg-gradient-to-r from-imei-cyan to-blue-600 text-white hover:from-imei-cyan/90 hover:to-blue-700 transition-colors shadow-md hover:shadow-imei-cyan/20" style={{ background: 'linear-gradient(135deg, #003b46 0%, #008080 100%)' }}>
+            <Button onClick={() => { setIsDetailsModalOpen(false); navigate(`/publish-ad${referralPointsQuery}`); }} className="bg-gradient-to-r from-imei-cyan to-blue-600 text-white hover:from-imei-cyan/90 hover:to-blue-700 transition-colors shadow-md hover:shadow-imei-cyan/20" style={{ background: 'linear-gradient(135deg, #003b46 0%, #008080 100%)' }}>
               <Share2 className="ml-2 w-4 h-4" />
               {t('create_ad_now')}
             </Button>

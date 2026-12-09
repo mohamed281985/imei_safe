@@ -5161,6 +5161,7 @@ app.get('/api/rewards/offers', verifyJwtToken, async (req, res) => {
       .select('id, user_id, business_id, countries, category, product_name, business_name, original_price, offer_price, currency_symbol, discount_percent, coins_required, expires_at, description, status, is_active, store_latitude, store_longitude, business_offer_images(image_path, main_image, sort_order)')
       .eq('status', 'approved')
       .eq('is_active', true)
+      .is('deleted_at', null)
       .gt('expires_at', new Date().toISOString());
 
     if (error) return sendError(res, 500, 'تعذر تحميل عروض الاستبدال', error);
@@ -5293,6 +5294,7 @@ app.get('/api/business/offers', verifyJwtToken, async (req, res) => {
       .from('business_offers')
       .select('id, product_name, category, offer_price, original_price, currency_symbol, status, created_at, expires_at, business_offer_images(id, image_path, main_image, sort_order)')
       .eq('business_id', business.id)
+      .is('deleted_at', null)
       .order('created_at', { ascending: false });
 
     if (error) return sendError(res, 500, 'تعذر تحميل عروض المتجر', error);
@@ -5353,6 +5355,7 @@ app.delete('/api/business/offers/:offerId', verifyJwtToken, async (req, res) => 
       .select('id, business_offer_images(image_path)')
       .eq('id', offerId)
       .eq('business_id', business.id)
+      .is('deleted_at', null)
       .maybeSingle();
 
     if (offerError) return sendError(res, 500, 'تعذر تحميل بيانات العرض', offerError);
@@ -5362,13 +5365,18 @@ app.delete('/api/business/offers/:offerId', verifyJwtToken, async (req, res) => 
       .map((image) => image.image_path)
       .filter((imagePath) => typeof imagePath === 'string' && imagePath.startsWith(`${userId}/`));
 
-    const { error: deleteError } = await supabase
+    const deletedAt = new Date().toISOString();
+    const { data: deletedOffer, error: deleteError } = await supabase
       .from('business_offers')
-      .delete()
+      .update({ deleted_at: deletedAt, is_active: false, updated_at: deletedAt })
       .eq('id', offerId)
-      .eq('business_id', business.id);
+      .eq('business_id', business.id)
+      .is('deleted_at', null)
+      .select('id')
+      .maybeSingle();
 
     if (deleteError) return sendError(res, 500, 'تعذر حذف العرض', deleteError);
+    if (!deletedOffer) return res.status(404).json({ error: 'العرض غير موجود أو لا تملك صلاحية حذفه' });
 
     if (imagePaths.length) {
       const { error: storageError } = await supabase.storage.from('business-offer-images').remove(imagePaths);

@@ -21,6 +21,7 @@ import { useAdModal } from "./contexts/AdModalContext";
 import LoginAdModal from "./components/advertisements/LoginAdModal";
 import GuestGuard from "./components/GuestGuard";
 import RejectedAccountResubmissionDialog from "./components/auth/RejectedAccountResubmissionDialog";
+import AppUpdateDialog from "./components/AppUpdateDialog";
 import "slick-carousel/slick/slick.css";
 import "slick-carousel/slick/slick-theme.css";
 
@@ -178,7 +179,6 @@ const AppCore = () => {
         ).trim();
         if (referralCode) {
           localStorage.setItem('imei_safe_store_referral', referralCode);
-          navigate('/register-phone', { replace: true });
         }
       } catch (error) {
         console.warn('Could not process app launch URL:', error);
@@ -194,14 +194,13 @@ const AppCore = () => {
       const code = params.get('store_code') || '';
       if (code) {
         localStorage.setItem('imei_safe_store_referral', code);
-        navigate('/register-phone', { replace: true });
       }
     }).catch((error) => {
       console.warn('Could not read Google Play install referrer:', error);
     });
 
     return () => { active = false; };
-  }, [navigate]);
+  }, []);
 
   useEffect(() => {
     const setupListener = async () => {
@@ -224,7 +223,7 @@ const AppCore = () => {
           ).trim();
           if (referralCode) {
             localStorage.setItem('imei_safe_store_referral', referralCode);
-            navigate('/register-phone', { replace: true });
+            navigate('/', { replace: true });
             return;
           }
 
@@ -463,6 +462,7 @@ const AppCore = () => {
 
       <>
         {adToShow && !rejectedAccountProfile && <LoginAdModal ad={adToShow} onClose={hideAd} />}
+        <AppUpdateDialog />
         <DeepLinkHandler />
         <Toaster />
         <Sonner />

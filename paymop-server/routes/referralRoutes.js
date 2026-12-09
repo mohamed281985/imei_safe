@@ -22,6 +22,17 @@ const getPendingStoreLogoUrl = (supabase, business) => {
   return getLogoUrl(supabase, business, business.pending_store_logo_path);
 };
 
+const getStoreReferralPhonePoints = async (supabase) => {
+  const { data, error } = await supabase
+    .from('store_referral_settings')
+    .select('phone_registration_points')
+    .eq('id', 1)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Store referral phone points setting is missing');
+  return Number(data.phone_registration_points);
+};
+
 export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtToken, csrfProtection, paymentLimiter, rateLimitMiddleware, encryptFieldForStorage, sendError }) {
   app.get('/api/business/store-logo', verifyJwtToken, async (req, res) => {
     try {
@@ -150,7 +161,7 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
 
       const { data: business, error } = await supabase
         .from('businesses')
-        .select('id, store_name, store_logo_path, store_logo_review_status, website_url, referral_enabled, referral_phone_points, status')
+        .select('id, store_name, store_logo_path, store_logo_review_status, website_url, referral_enabled, status')
         .eq('referral_code', code)
         .maybeSingle();
 
@@ -158,6 +169,7 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
       if (!business || business.status !== 'approved' || business.referral_enabled !== true) {
         return res.status(404).json({ success: false, error: 'referral_not_available' });
       }
+      const phoneRegistrationPoints = await getStoreReferralPhonePoints(supabase);
 
       return res.json({
         success: true,
@@ -166,7 +178,7 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
           name: business.store_name || '',
           logoUrl: getStoreLogoUrl(supabase, business),
           websiteUrl: business.website_url || null,
-          phoneRegistrationPoints: Number(business.referral_phone_points) || 0
+          phoneRegistrationPoints
         }
       });
     } catch (error) {
@@ -179,12 +191,13 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
     try {
       const { data: business, error: businessError } = await supabase
         .from('businesses')
-        .select('id, store_name, store_logo_path, store_logo_review_status, website_url, status, referral_code, referral_enabled, referral_phone_points')
+        .select('id, store_name, store_logo_path, store_logo_review_status, website_url, status, referral_code, referral_enabled')
         .eq('user_id', req.user.id)
         .maybeSingle();
 
       if (businessError) throw businessError;
       if (!business) return res.status(404).json({ success: false, error: 'business_not_found' });
+      const phoneRegistrationPoints = await getStoreReferralPhonePoints(supabase);
 
       const { data: code } = await supabase.rpc('ensure_store_referral_code', {
         p_business_id: business.id
@@ -211,7 +224,7 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
         success: true,
         referralCode,
         referralEnabled: business.referral_enabled !== false,
-        phoneRegistrationPoints: Number(business.referral_phone_points) || 0,
+        phoneRegistrationPoints,
         points: Number(points?.points) || 0,
         rewards: rewards || [],
         business: {
@@ -371,15 +384,50 @@ export function registerReferralRoutes({ app, supabase, supabaseUrl, verifyJwtTo
     }
 
     try {
-      const { data, error } = await supabase
-        .from('business_referral_ad_prices')
-        .select('duration_days, points_cost, is_active, updated_at, updated_by')
-        .order('duration_days', { ascending: true });
-      if (error) throw error;
-      return res.json({ success: true, prices: data || [] });
+      const [{ data: prices, error: pricesError }, phoneRegistrationPoints] = await Promise.all([
+        supabase
+          .from('business_referral_ad_prices')
+          .select('duration_days, points_cost, is_active, updated_at, updated_by')
+          .order('duration_days', { ascending: true }),
+        getStoreReferralPhonePoints(supabase),
+      ]);
+      if (pricesError) throw pricesError;
+      return res.json({ success: true, prices: prices || [], phoneRegistrationPoints });
     } catch (error) {
       console.error('/api/admin/referral-ad-prices GET error:', error);
       return sendError(res, 500, 'تعذر تحميل أسعار إعلانات النقاط', error);
+    }
+  });
+
+  app.patch('/api/admin/referral-ad-prices/phone-registration', verifyJwtToken, csrfProtection, async (req, res) => {
+    if (!String(req.user?.role || '').toLowerCase().includes('admin')) {
+      return res.status(403).json({ success: false, error: 'admin_required' });
+    }
+
+    const phoneRegistrationPoints = Number(req.body?.phoneRegistrationPoints);
+    if (!Number.isSafeInteger(phoneRegistrationPoints)
+      || phoneRegistrationPoints < 0
+      || phoneRegistrationPoints > 1000000) {
+      return res.status(400).json({ success: false, error: 'invalid_referral_phone_points' });
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('store_referral_settings')
+        .update({
+          phone_registration_points: phoneRegistrationPoints,
+          updated_at: new Date().toISOString(),
+          updated_by: req.user.id,
+        })
+        .eq('id', 1)
+        .select('phone_registration_points')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return res.status(404).json({ success: false, error: 'referral_phone_points_not_found' });
+      return res.json({ success: true, phoneRegistrationPoints: Number(data.phone_registration_points) });
+    } catch (error) {
+      console.error('/api/admin/referral-ad-prices/phone-registration PATCH error:', error);
+      return sendError(res, 500, 'تعذر تحديث نقاط الإحالة لكل هاتف', error);
     }
   });
 

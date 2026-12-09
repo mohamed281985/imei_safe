@@ -492,7 +492,7 @@ const AppNavbar: React.FC = () => {
       )}
       {isBusinessUser && (
         <Dialog open={showStoreReferralDialog} onOpenChange={setShowStoreReferralDialog}>
-          <DialogContent dir="rtl" className="w-[calc(100%-2rem)] max-w-sm overflow-hidden rounded-3xl border-0 bg-white p-0 text-right shadow-2xl">
+          <DialogContent dir="rtl" className="w-[calc(100%-2rem)] max-w-sm overflow-hidden rounded-3xl border-0 bg-white p-0 text-right shadow-2xl [&>button:last-child]:left-4 [&>button:last-child]:right-auto [&>button:last-child]:flex [&>button:last-child]:h-10 [&>button:last-child]:w-10 [&>button:last-child]:items-center [&>button:last-child]:justify-center [&>button:last-child]:rounded-full [&>button:last-child]:border-2 [&>button:last-child]:border-white [&>button:last-child]:bg-teal-800/60 [&>button:last-child]:text-white [&>button:last-child]:opacity-100 [&>button:last-child]:hover:bg-teal-900 [&>button:last-child>svg]:h-5 [&>button:last-child>svg]:w-5">
             <div className="bg-gradient-to-l from-teal-700 via-emerald-700 to-cyan-800 p-5 text-white">
               <DialogHeader className="text-right">
                 <DialogTitle className="flex items-center gap-2 text-xl font-black text-white">
@@ -519,7 +519,7 @@ const AppNavbar: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setShowStoreReferralDialog(false);
-                  navigate('/publish-ad?useReferralPoints=1');
+                  navigate('/create-advertisement?useReferralPoints=1');
                 }}
                 className="w-full rounded-xl bg-amber-500 font-bold text-slate-950 hover:bg-amber-400"
               >
