@@ -2037,6 +2037,26 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         return res.status(403).json({ success: false, error: 'Cannot send your own campaign' });
       }
 
+      const campaignUrl = typeof campaign.metadata?.url === 'string'
+        ? campaign.metadata.url.trim()
+        : '';
+      const isSafeCampaignUrl = campaignUrl.startsWith('/')
+        && !campaignUrl.startsWith('//')
+        && !campaignUrl.includes('\\')
+        && !/[\u0000-\u001f]/.test(campaignUrl);
+      if (campaignUrl && !isSafeCampaignUrl) {
+        console.warn('Ignoring invalid notification campaign URL', { campaignId: campaign.id });
+      }
+      const campaignImageUrl = typeof campaign.metadata?.image_url === 'string'
+        ? campaign.metadata.image_url.trim()
+        : '';
+      const isSafeCampaignImageUrl = campaignImageUrl.startsWith('https://')
+        && !campaignImageUrl.includes('\\')
+        && !/[\u0000-\u001f]/.test(campaignImageUrl);
+      if (campaignImageUrl && !isSafeCampaignImageUrl) {
+        return res.status(400).json({ success: false, error: 'Campaign image URL must be a valid HTTPS URL' });
+      }
+
       const now = new Date().toISOString();
 
       // Update to 'sending' status
@@ -2064,8 +2084,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
       // Fetch users with non-null FCM tokens
       const { data: users, error: usersErr } = await supabase
         .from('users')
-        .select('id, fcm_token')
-        .not('fcm_token', 'is', null);
+        .select('id, fcm_token');
 
       if (usersErr) {
         console.error('/admin/notification-campaigns/:id/send users fetch error', usersErr);
@@ -2076,16 +2095,63 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         return res.status(500).json({ success: false, error: 'Failed to fetch FCM tokens' });
       }
 
-      const tokenRows = (Array.isArray(users) ? users : [])
-        .map((u) => ({ userId: u.id, token: typeof u.fcm_token === 'string' ? u.fcm_token.trim() : '' }))
-        .filter((row) => row.token.length > 0);
+      const campaignRecipients = (Array.isArray(users) ? users : [])
+        .map((user) => ({
+          userId: typeof user.id === 'string' ? user.id : '',
+          token: typeof user.fcm_token === 'string' ? user.fcm_token.trim() : ''
+        }))
+        .filter((row) => row.userId.length > 0);
+      const tokenRows = campaignRecipients.filter((row) => row.token.length > 0);
 
       const completedAt = new Date().toISOString();
 
       try {
         let successCount = 0;
         let failureCount = 0;
+        let inboxNotificationCount = 0;
         const invalidTokenUserIds = [];
+
+        const existingNotificationUserIds = new Set();
+        for (let offset = 0; ; offset += 1000) {
+          const { data: existingNotifications, error: existingNotificationsErr } = await supabase
+            .from('notifications')
+            .select('user_id')
+            .contains('metadata', { campaign_id: String(campaign.id) })
+            .range(offset, offset + 999);
+
+          if (existingNotificationsErr) throw existingNotificationsErr;
+          for (const notification of existingNotifications || []) {
+            if (typeof notification.user_id === 'string') {
+              existingNotificationUserIds.add(notification.user_id);
+            }
+          }
+          if ((existingNotifications || []).length < 1000) break;
+        }
+
+        const inboxNotifications = campaignRecipients
+          .filter((recipient) => !existingNotificationUserIds.has(recipient.userId))
+          .map((recipient) => ({
+            user_id: recipient.userId,
+            title: campaign.title,
+            body: campaign.message,
+            type: 'admin_campaign',
+            notification_type: 'admin_campaign',
+            is_read: false,
+            created_at: completedAt,
+            metadata: {
+              campaign_id: String(campaign.id),
+              ...(isSafeCampaignUrl ? { url: campaignUrl } : {}),
+              ...(isSafeCampaignImageUrl ? { image_url: campaignImageUrl } : {})
+            }
+          }));
+
+        for (let i = 0; i < inboxNotifications.length; i += 500) {
+          const { error: inboxInsertErr } = await supabase
+            .from('notifications')
+            .insert(inboxNotifications.slice(i, i + 500));
+          if (inboxInsertErr) throw inboxInsertErr;
+          inboxNotificationCount += Math.min(500, inboxNotifications.length - i);
+        }
 
         // Firebase multicast supports up to 500 tokens per request
         for (let i = 0; i < tokenRows.length; i += 500) {
@@ -2099,11 +2165,14 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
             tokens,
             notification: {
               title: campaign.title,
-              body: campaign.message
+              body: campaign.message,
+              ...(isSafeCampaignImageUrl ? { imageUrl: campaignImageUrl } : {})
             },
             data: {
               campaign_id: String(campaign.id),
-              type: 'admin_campaign'
+              type: 'admin_campaign',
+              ...(isSafeCampaignUrl ? { url: campaignUrl } : {}),
+              ...(isSafeCampaignImageUrl ? { image_url: campaignImageUrl } : {})
             }
           });
 
@@ -2164,7 +2233,11 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
               failed_count: failureCount,
               completed_at: completedAt
             },
-            details: { sent_by: acting.id, invalid_tokens_cleared: invalidTokenUserIds.length },
+            details: {
+              sent_by: acting.id,
+              invalid_tokens_cleared: invalidTokenUserIds.length,
+              inbox_notifications_created: inboxNotificationCount
+            },
             ip: getAuditIp(req),
             userAgent: req.headers['user-agent'] || null,
             status: 'success'
@@ -2180,11 +2253,12 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
             totalTokens: tokenRows.length,
             sent_count: successCount,
             failed_count: failureCount,
-            invalid_tokens_cleared: invalidTokenUserIds.length
+            invalid_tokens_cleared: invalidTokenUserIds.length,
+            inbox_notifications_created: inboxNotificationCount
           }
         });
       } catch (sendErr) {
-        console.error('/admin/notification-campaigns/:id/send firebase send error', sendErr);
+        console.error('/admin/notification-campaigns/:id/send delivery error', sendErr);
 
         await supabase
           .from('notification_campaigns')
@@ -2264,14 +2338,25 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
       let fcmSent = false;
       if (adminUser?.fcm_token) {
         try {
+          const campaignImageUrl = typeof campaign.metadata?.image_url === 'string'
+            ? campaign.metadata.image_url.trim()
+            : '';
+          const isSafeCampaignImageUrl = campaignImageUrl.startsWith('https://')
+            && !campaignImageUrl.includes('\\')
+            && !/[\u0000-\u001f]/.test(campaignImageUrl);
+          if (campaignImageUrl && !isSafeCampaignImageUrl) {
+            return res.status(400).json({ success: false, error: 'Campaign image URL must be a valid HTTPS URL' });
+          }
           await sendFCMNotificationV1({
             token: adminUser.fcm_token,
             title: campaign.title,
             body: campaign.message,
+            imageUrl: isSafeCampaignImageUrl ? campaignImageUrl : undefined,
             data: {
               type: 'notification_campaign_test',
               campaignId: String(campaign.id),
-              testSentAt: new Date().toISOString()
+              testSentAt: new Date().toISOString(),
+              ...(isSafeCampaignImageUrl ? { image_url: campaignImageUrl } : {})
             }
           });
           fcmSent = true;
@@ -5136,18 +5221,11 @@ if (!id) {
   // GET /admin/ads_offar - list ads_offar (decrypted)
   app.get('/admin/ads_offar', verifyJwtToken, requireAdmin, async (req, res) => {
     try {
-      // الحصول على نوع العرض من الاستعلام (Query Parameter)
       const { type } = req.query;
 
-      if (!type) {
-        return res.status(400).json({ error: 'نوع العرض (type) مطلوب' });
-      }
-
-      // جلب البيانات من جدول ads_offar في Supabase
-      const { data, error } = await supabase
-        .from('ads_offar')
-        .select('*')
-        .eq('type', type); // تصفية النتائج حسب النوع
+      let offersQuery = supabase.from('ads_offar').select('*');
+      if (type) offersQuery = offersQuery.eq('type', String(type));
+      const { data, error } = await offersQuery;
 
       if (error) {
         throw error;

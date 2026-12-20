@@ -9,6 +9,7 @@ import { supabase } from '../lib/supabase';
 import { getUserNotifications, markAllNotificationsAsRead } from '../lib/notificationService';
 import { useToast } from '@/hooks/use-toast';
 import { renderNotificationBody } from '../lib/notificationDisplay';
+import { getSafeNotificationPath } from '../lib/notificationNavigation';
 
 interface NotificationRecord {
   id: string;
@@ -21,7 +22,7 @@ interface NotificationRecord {
   finder_phone?: string;
   imei?: string;
   is_deleted?: string;
-  metadata?: { imei?: string; [key: string]: unknown };
+  metadata?: { imei?: string; image_url?: string; [key: string]: unknown };
 }
 
 const NOTIFICATIONS_PER_PAGE = 10;
@@ -163,6 +164,12 @@ const NotificationsPage: React.FC = () => {
       navigate(`/phone-found?imei=${encodeURIComponent(imei)}`, {
         state: { finderPhone: finderPhone || null }
       });
+      return;
+    }
+
+    const notificationPath = getSafeNotificationPath(notification.metadata?.url);
+    if (notificationPath) {
+      navigate(notificationPath);
     }
   };
 
@@ -278,6 +285,14 @@ const NotificationsPage: React.FC = () => {
                           {!notification.is_read && <span className="rounded-full bg-[#f6c85f] px-2 py-1 text-[10px] font-bold text-[#174c5a]">{t('new_notification')}</span>}
                         </div>
                         <p className="mt-2 text-sm leading-7 text-[#527080]">{renderNotificationBody(notification.body, notificationType)}</p>
+                        {notification.metadata?.image_url && (
+                          <img
+                            src={notification.metadata.image_url}
+                            alt={notification.title}
+                            loading="lazy"
+                            className="mt-3 max-h-56 w-full rounded-xl object-cover"
+                          />
+                        )}
                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#78909a]">
                           <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{new Date(notification.created_at).toLocaleString(dateLocale)}</span>
                           <div className="flex items-center gap-3">

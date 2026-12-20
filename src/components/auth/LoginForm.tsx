@@ -28,8 +28,15 @@ export function LoginForm({
   const params = new URLSearchParams(location.search);
   const redirect = params.get('redirect');
   const requestedReturnTo = location.state?.returnTo || redirect;
-  const allowedReturnPaths = ['/register-phone', '/report', '/ownership-transfer', '/businesstransfer', '/BusinessTransferbuy', '/BusinessTransfersell'];
-  const safeRedirect = allowedReturnPaths.includes(requestedReturnTo)
+  const allowedReturnPaths = ['/register-phone', '/report', '/ownership-transfer', '/businesstransfer', '/BusinessTransferbuy', '/BusinessTransfersell', '/add-phone', '/phones-for-sale', '/publish-ad', '/offersgallery'];
+  const requestedReturnPath = typeof requestedReturnTo === 'string'
+    ? requestedReturnTo.split(/[?#]/, 1)[0]
+    : '';
+  const safeRedirect = typeof requestedReturnTo === 'string' &&
+    requestedReturnTo.startsWith('/') &&
+    !requestedReturnTo.startsWith('//') &&
+    !requestedReturnTo.includes('\\') &&
+    allowedReturnPaths.includes(requestedReturnPath)
     ? requestedReturnTo
     : null;
   
@@ -234,12 +241,13 @@ export function LoginForm({
       <div className="flex items-center gap-3 pt-1">
         <Button 
           type="submit" 
+          disabled={isSubmitting}
           className="flex h-14 flex-1 items-center justify-center gap-3 rounded-xl bg-gradient-to-r from-[#0789e8] to-[#00a3ee] text-lg font-bold text-white shadow-[0_8px_18px_rgba(0,128,220,0.28)] transition-colors hover:from-[#0876cf] hover:to-[#0789df]"
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15">
             <ArrowRight className="h-5 w-5" />
           </span>
-          <span dir="auto">{t('login')}</span>
+          <span dir="auto">{isSubmitting ? t('loading') : t('login')}</span>
         </Button>
         {biometricButton && (
           <div className="shrink-0">

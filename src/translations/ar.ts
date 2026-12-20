@@ -137,6 +137,8 @@ export default {
   "action_complete_transfer": "إتمام نقل الملكية",
   "action_buy_transfer": "شراء هاتف ونقل ملكيته",
   "action_sell_transfer": "بيع هاتف ونقل ملكيته",
+  "action_browse_phones": "تصفح الهواتف المعروضة للبيع",
+  "action_open_offer": "فتح تفاصيل العرض",
   "welcome_back": "مرحبا بعودتك",
   "email_placeholder": "user@example.com",
   "business_signup_title": "تسجيل حساب تجاري",

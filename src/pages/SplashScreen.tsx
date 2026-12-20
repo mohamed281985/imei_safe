@@ -3,15 +3,24 @@ import { useNavigate } from 'react-router-dom';
 import PageContainer from '../components/PageContainer';
 import logoGif from '../assets/images/logo1.png'; // تم تغيير اسم الصورة
 import { useAuth } from '../contexts/AuthContext';
+import { getSavedSafeAppResumePath } from '../lib/appResume';
 
 const SplashScreen: React.FC = () => {
   const navigate = useNavigate();
-  const { isLoading } = useAuth();
+  const { isLoading, user, needsProfileCompletion } = useAuth();
 
   useEffect(() => {
     if (isLoading) return;
 
     const requiresLogin = localStorage.getItem('manual_logout') === 'true';
+    const sessionExpired = localStorage.getItem('session_expired_redirect') === 'true';
+    if (user && !needsProfileCompletion && !requiresLogin && !sessionExpired) {
+      const savedRoute = getSavedSafeAppResumePath();
+      if (savedRoute) {
+        navigate(savedRoute, { replace: true });
+        return;
+      }
+    }
 
     // طلب إذن الموقع الجغرافي
     if (!requiresLogin && navigator.geolocation) {
@@ -23,7 +32,8 @@ const SplashScreen: React.FC = () => {
     }
 
     const timer = setTimeout(() => {
-      navigate(requiresLogin ? '/login' : '/language', { replace: true });
+      const nextPath = requiresLogin && !sessionExpired ? '/login' : '/language';
+      navigate(nextPath, { replace: true });
     }, 5000);
 
     // منع الخروج عند الضغط على زر الرجوع في أندرويد
@@ -36,7 +46,7 @@ const SplashScreen: React.FC = () => {
       clearTimeout(timer);
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [isLoading, navigate]);
+  }, [isLoading, needsProfileCompletion, navigate, user]);
 
   return (
     <div className="fixed inset-0 w-full h-full flex items-center justify-center z-50">

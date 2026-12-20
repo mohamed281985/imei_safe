@@ -3,6 +3,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../lib/supabase';
 import { getUnreadNotificationCount } from '../lib/notificationService';
+import { clearSavedSafeAppResumePath } from '../lib/appResume';
 import { App } from '@capacitor/app'; // استيراد App من Capacitor
 import { useLanguage } from './LanguageContext';
 import axiosInstance from '@/services/axiosInterceptor';
@@ -130,6 +131,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLastActivity(timestamp);
     localStorage.removeItem('last_activity_timestamp');
     localStorage.removeItem('background_timestamp');
+    clearSavedSafeAppResumePath();
 
     // ملاحظة: لا نستدعي supabase.auth.signOut() للحفاظ على صلاحية refresh_token.
     // هذا هو ما يسمح للمستخدم بتسجيل الدخول مرة أخرى بالبصمة.
@@ -248,6 +250,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem('session_expired_redirect', 'true');
           localStorage.removeItem('last_activity_timestamp');
           localStorage.removeItem('background_timestamp');
+          clearSavedSafeAppResumePath();
           setIsLoading(false);
           return;
         }
@@ -367,23 +370,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     console.log("Login attempt:", email);
     
     try {
-      // الخطوة 1: التحقق من وجود المستخدم وحالته قبل محاولة تسجيل الدخول
-      const { data: userProfileData, error: profileError } = await supabase
-        .from('users')
-        .select('status, role')
-        .eq('email', email)
-        .maybeSingle();
-
-      // إذا كان الحساب محظوراً، أوقف العملية فوراً
-      if (userProfileData && userProfileData.status === 'blocked') {
-        console.log('Login blocked for blocked user:', email);
-        return { success: false, error: 'user_blocked' };
-      }
-      const isBusinessAccount = isBusinessRole(userProfileData?.role);
-      if (userProfileData && userProfileData.status === 'pending' && !isBusinessAccount) {
-        return { success: false, error: 'account_pending_review' };
-      }
-
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password
@@ -397,20 +383,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       
       if (data.user) {
         const user = data.user;
-        const { data: businessProfile, error: businessProfileError } = await supabase
-          .from('businesses')
-          .select('status, store_image_url, license_image_url')
-          .eq('user_id', user.id)
+        const { data: userProfileData, error: profileError } = await supabase
+          .from('users')
+          .select('status, role')
+          .eq('id', user.id)
           .maybeSingle();
+        if (profileError) console.warn('Login: failed to check user status', profileError);
+
+        if (userProfileData?.status === 'blocked'
+          || (userProfileData?.status === 'pending' && !isBusinessRole(userProfileData.role))) {
+          await supabase.auth.signOut();
+          return {
+            success: false,
+            error: userProfileData.status === 'blocked' ? 'user_blocked' : 'account_pending_review'
+          };
+        }
+
+        const isBusinessAccount = isBusinessRole(userProfileData?.role || user.user_metadata.role);
+        const { data: businessProfile, error: businessProfileError } = isBusinessAccount
+          ? await supabase
+            .from('businesses')
+            .select('status, store_image_url, license_image_url')
+            .eq('user_id', user.id)
+            .maybeSingle()
+          : { data: null, error: null };
         if (businessProfileError) console.warn('Login: failed to check business review status', businessProfileError);
-        if (isBusinessRole(userProfileData?.role || user.user_metadata.role)
+        if (isBusinessAccount
           && businessProfile?.status === 'pending'
           && businessProfile.store_image_url && businessProfile.license_image_url) {
           await logout();
           return { success: false, error: 'business_pending_review' };
         }
         console.log("User found, login successful", user);
-        await syncUserLanguage(user.id);
+        void syncUserLanguage(user.id);
         const userProfile = {
           id: user.id,
           email: user.email || '',
@@ -432,9 +437,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             rejection_reason: ''
           });
         }
-        try {
-          setRejectedAccountProfile(await fetchRejectedAccountProfile());
-        } catch (rejectedProfileError) {
+        void fetchRejectedAccountProfile().then(setRejectedAccountProfile).catch((rejectedProfileError) => {
           console.error('Login: failed to load rejected account review', rejectedProfileError);
           setRejectedAccountProfile(userProfileData?.status === 'rejected' ? {
             id: user.id,
@@ -446,7 +449,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             id_last6: '',
             rejection_reason: ''
           } : null);
-        }
+        });
         updateLastActivity();
         localStorage.removeItem('background_timestamp');
         setIsFirstLogin(true); // ⭐ تعيين حالة أول تسجيل دخول
@@ -457,7 +460,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // تحديث عدد الإشعارات غير المقروؤة
         refreshNotifications();
 
-        const needsBusinessReview = isBusinessRole(userProfileData?.role || user.user_metadata.role)
+        const needsBusinessReview = isBusinessAccount
           && businessProfile?.status !== 'approved';
         setNeedsProfileCompletion(needsBusinessReview);
         if (needsBusinessReview) return { success: true, needsProfileCompletion: true };

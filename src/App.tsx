@@ -8,6 +8,8 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { supabase } from './lib/supabase';
+import { getSafeNotificationPath } from './lib/notificationNavigation';
+import { saveSafeAppResumePath } from './lib/appResume';
 import { Routes, Route, Navigate, useNavigate, useLocation, Link } from "react-router-dom";
 import { PushNotifications, Token } from '@capacitor/push-notifications';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -100,7 +102,8 @@ declare global {
 
 const queryClient = new QueryClient();
 const StoreReferral = registerPlugin<{ getInstallReferrer: () => Promise<{ referrer?: string }> }>('StoreReferral');
-
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 // =================================================================
 // ⭐ الزر العائم لإنشاء الإعلانات - تم نقله هنا ليكون ثابتاً
 // =================================================================
@@ -134,7 +137,7 @@ const StoreReferral = registerPlugin<{ getInstallReferrer: () => Promise<{ refer
 const AppCore = () => {
   const navigate = useNavigate();
   const { adToShow, hideAd } = useAdModal();
-  const { user, rejectedAccountProfile, needsProfileCompletion } = useAuth();
+  const { user, rejectedAccountProfile, needsProfileCompletion, isLoading } = useAuth();
   const location = useLocation();
 
   useEffect(() => {
@@ -145,13 +148,20 @@ const AppCore = () => {
 
   useEffect(() => {
     const sessionExpired = localStorage.getItem('session_expired_redirect') === 'true';
-    if (!user && sessionExpired && location.pathname !== '/login') {
-      navigate('/login', {
+    const isAuthenticationFlow = ['/language', '/welcome', '/login', '/signup', '/forgot-password']
+      .includes(location.pathname);
+    if (!isLoading && !user && sessionExpired && location.pathname !== '/' && !isAuthenticationFlow) {
+      navigate('/', {
         replace: true,
         state: { returnTo: location.pathname, returnState: location.state, sessionExpired: true }
       });
     }
-  }, [user, location.pathname, location.state, navigate]);
+  }, [isLoading, user, location.pathname, location.state, navigate]);
+
+  useEffect(() => {
+    if (localStorage.getItem('manual_logout') === 'true') return;
+    saveSafeAppResumePath(location.pathname, location.search);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -376,11 +386,17 @@ const AppCore = () => {
           console.log('🔔 Foreground notification received:', notification);
           const title = notification.title || notification.data?.title || 'إشعار جديد';
           const body = notification.body || notification.data?.body || '';
+          const imageUrl = typeof notification.data?.image_url === 'string' ? notification.data.image_url : '';
           console.log('📱 Showing notification:', { title, body });
 
           toast({
             title,
-            description: body,
+            description: imageUrl ? (
+              <div className="space-y-2">
+                {body && <p>{body}</p>}
+                <img src={imageUrl} alt="" className="max-h-40 w-full rounded-md object-cover" />
+              </div>
+            ) : body,
             duration: 6000,
           });
 
@@ -394,6 +410,7 @@ const AppCore = () => {
                   body,
                   id: notificationId,
                   channelId: 'default',
+                  attachments: imageUrl ? [{ id: 'campaign-image', url: imageUrl }] : undefined,
                   extra: notification.data || {},
                   schedule: { at: new Date(Date.now() + 100) },
                   sound: 'default',
@@ -407,21 +424,33 @@ const AppCore = () => {
           }
         });
 
-        // ⭐ د. عند الضغط على الإشعار (توجيه مباشر دائماً إلى صفحة PhoneFound)
+        const handleNotificationTap = (data: unknown) => {
+          const payload = isRecord(data) ? data : {};
+          if (payload.type === 'phone_found') {
+            const imei = typeof payload.imei === 'string' ? payload.imei : '';
+            const finderId = typeof payload.finderId === 'string' ? payload.finderId : '';
+            let url = imei ? `/phone-found/${encodeURIComponent(imei)}` : '/phone-found';
+            if (finderId) {
+              url += `?finderId=${encodeURIComponent(finderId)}`;
+            }
+            navigate(url);
+            return;
+          }
+
+          const notificationPath = getSafeNotificationPath(payload.url);
+          if (payload.url && !notificationPath) {
+            console.warn('Ignoring invalid notification URL');
+          }
+          navigate(notificationPath || '/notifications');
+        };
+
+        // د. توجيه ضغط الإشعارات البعيدة والمحلية إلى وجهتها الصحيحة
         PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
           console.log('Push notification action performed:', action);
-          const { notification } = action;
-          const data = notification.data || {};
-          // توجيه دائماً إلى صفحة PhoneFound مع IMEI وfinderId إن وجدا
-          let url = '/phone-found';
-          if (data.imei) {
-            url += `/${data.imei}`;
-          }
-          if (data.finderId) {
-            url += `?finderId=${data.finderId}`;
-          }
-          console.log(`توجيه إجباري إلى صفحة العثور على الهاتف: ${url}`);
-          navigate(url);
+          handleNotificationTap(action.notification.data);
+        });
+        LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
+          handleNotificationTap(action.notification.extra);
         });
 
         // يجب إضافة المستمع قبل register حتى لا نفقد حدث التسجيل والتوكن.
@@ -442,9 +471,10 @@ const AppCore = () => {
       console.log('Cleaning up push notification listeners.');
       if (!(Capacitor.getPlatform && Capacitor.getPlatform() === 'web')) {
         try {
-      PushNotifications.removeAllListeners(); // يزيل جميع المستمعات التي تم إضافتها في هذا التأثير
+          PushNotifications.removeAllListeners();
+          LocalNotifications.removeAllListeners();
         } catch (e) {
-          console.debug('PushNotifications.removeAllListeners() failed or not available on this platform', e);
+          console.debug('Notification listener cleanup failed or is unavailable on this platform', e);
         }
       }
     };

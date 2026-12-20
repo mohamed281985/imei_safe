@@ -1165,6 +1165,13 @@ app.post('/api/register', async (req, res) => {
 
     console.log('DATA RECEIVED:', req.body);
 
+    if (!id || typeof id !== 'string') {
+      return res.status(400).json({ error: 'invalid_user_id' });
+    }
+    if (!email || typeof email !== 'string' || !email.includes('@')) {
+      return res.status(400).json({ error: 'invalid_email' });
+    }
+
     const fullNameParts = typeof full_name === 'string' ? full_name.trim().split(/\s+/u).filter(Boolean) : [];
     if (fullNameParts.length < 4) {
       return res.status(400).json({ error: 'full_name_must_have_four_parts' });
@@ -1173,6 +1180,19 @@ app.post('/api/register', async (req, res) => {
     // التحقق من وجود البيانات الأساسية
     if (!phone || !country_code) {
       return res.status(400).json({ error: 'رقم الهاتف ورمز الدولة مطلوبان' });
+    }
+
+    const normalizedPhone = String(phone).replace(/\D/g, '');
+    if (normalizedPhone.length < 7 || normalizedPhone.length > 15) {
+      return res.status(400).json({ error: 'رقم الهاتف غير صحيح' });
+    }
+    if (!/^\d{6}$/.test(String(id_last6 || '').trim())) {
+      return res.status(400).json({ error: 'يجب إدخال آخر 6 أرقام من البطاقة' });
+    }
+
+    const normalizedRole = String(role || '').toLowerCase();
+    if (!normalizedRole) {
+      return res.status(400).json({ error: 'role_required' });
     }
 
     const normalizedCountryCode = String(country_code).trim();
@@ -1200,7 +1220,6 @@ app.post('/api/register', async (req, res) => {
     const trialExpiresAt = new Date();
     trialExpiresAt.setDate(trialExpiresAt.getDate() + 30);
 
-    const normalizedRole = String(role || '').toLowerCase();
     const initialRole = normalizedRole === 'free_business' || normalizedRole === 'business' ? 'gold_business' : 'gold_user';
 
     // إعداد البيانات لإدراجها في جدول users
@@ -1962,14 +1981,18 @@ app.post('/paymob/sign', paymentSignatureLimiter, rateLimitMiddleware({ windowMs
 // =================================================================
 
 // --- دوال الإشعارات (FCM) ---
-async function sendFCMNotificationV1({ token, title, body, data }) {
+async function sendFCMNotificationV1({ token, title, body, data, imageUrl }) {
   const client = await auth.getClient();
   const accessToken = await client.getAccessToken();
   // تأكد أن الرسالة تحتوي على notification ليظهر الإشعار في الخارج
   const message = {
     message: {
       token,
-      notification: { title, body }, // هذا المفتاح ضروري لظهور الإشعار في الخارج
+      notification: {
+        title,
+        body,
+        ...(imageUrl ? { image: imageUrl } : {})
+      }, // هذا المفتاح ضروري لظهور الإشعار في الخارج
       android: {
         priority: 'high'
       },

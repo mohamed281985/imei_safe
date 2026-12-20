@@ -133,6 +133,8 @@ export default {
   "action_complete_transfer": "स्वामित्व स्थानांतरण पूरा करें",
   "action_buy_transfer": "फ़ोन खरीदें और स्वामित्व स्थानांतरित करें",
   "action_sell_transfer": "फ़ोन बेचें और स्वामित्व स्थानांतरित करें",
+  "action_browse_phones": "बिक्री के लिए फ़ोन देखें",
+  "action_open_offer": "ऑफ़र विवरण खोलें",
   "welcome_back": "वापसी पर स्वागत है",
   "email_placeholder": "user@example.com",
   "business_signup_title": "व्यावसायिक साइन अप",

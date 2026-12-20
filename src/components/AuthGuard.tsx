@@ -24,7 +24,7 @@ const AuthGuard: React.FC<AuthGuardProps> = ({ children }) => {
   if (!isAuthenticated) {
     const sessionExpired = localStorage.getItem('session_expired_redirect') === 'true';
     const destination = sessionExpired ? '/login' : '/account-required';
-    return <Navigate to={destination} state={{ returnTo: location.pathname, returnState: location.state, sessionExpired }} replace />;
+    return <Navigate to={destination} state={{ returnTo: `${location.pathname}${location.search}`, returnState: location.state, sessionExpired }} replace />;
   }
   
   // إذا كان المستخدم مصادقًا عليه ولكن ملفه التجاري غير مكتمل، قم بتوجيهه إلى صفحة الإكمال

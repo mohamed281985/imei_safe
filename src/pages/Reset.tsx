@@ -24,10 +24,16 @@ export default function Reset() {
     const handleIncoming = async () => {
       try {
         const params = new URLSearchParams(location.search || window.location.search || '');
+        const hashParams = new URLSearchParams((location.hash || window.location.hash || '').replace(/^#/, ''));
+        for (const [key, value] of hashParams) {
+          if (!params.has(key)) params.set(key, value);
+        }
         const code = params.get('code');
         const access = params.get('access_token') || params.get('token');
+        const refresh = params.get('refresh_token');
         if (access) {
           await setSecureItem('resetToken', access);
+          if (refresh) await setSecureItem('resetRefresh', refresh);
           return;
         }
         if (code) {
@@ -37,10 +43,10 @@ export default function Reset() {
             setError('فشل التحقق: ' + error.message);
           } else {
             const token = data?.session?.access_token;
-            const refresh = data?.session?.refresh_token;
+            const refreshToken = data?.session?.refresh_token;
             if (token) {
               await setSecureItem('resetToken', token);
-              if (refresh) await setSecureItem('resetRefresh', refresh);
+              if (refreshToken) await setSecureItem('resetRefresh', refreshToken);
             } else {
               setError('لم يتم العثور على رمز الجلسة بعد التحقق');
             }
@@ -84,19 +90,28 @@ export default function Reset() {
 
     setLoading(true);
     const token = await getSecureItem('resetToken');
-    if (!token) {
-      setError('رمز غير موجود');
+    const refreshToken = await getSecureItem('resetRefresh');
+    if (!token || !refreshToken) {
+      setError('رابط إعادة التعيين غير صالح أو منتهي. اطلب رابطًا جديدًا.');
       setLoading(false);
       return;
     }
     try {
-      await supabase.auth.setSession({ access_token: token, refresh_token: token });
+      const { error: sessionError } = await supabase.auth.setSession({
+        access_token: token,
+        refresh_token: refreshToken
+      });
+      if (sessionError) {
+        setError('❌ فشل التحقق: ' + sessionError.message);
+        return;
+      }
       const { error } = await supabase.auth.updateUser({ password });
       if (error) {
         setError('❌ فشل: ' + error.message);
       } else {
         setSuccess('✅ تم التغيير بنجاح');
         removeSecureItem('resetToken');
+        removeSecureItem('resetRefresh');
         setTimeout(() => navigate('/login'), 1200);
       }
     } catch (e) {

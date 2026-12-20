@@ -15,13 +15,27 @@ const ACTION_PATHS = new Set([
   '/businesstransfer',
   '/BusinessTransferbuy',
   '/BusinessTransfersell',
+  '/add-phone',
+  '/phones-for-sale',
+  '/publish-ad',
+  '/offersgallery',
 ]);
 
 const AccountRequired: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { language, t } = useLanguage();
-  const returnTo = ACTION_PATHS.has(location.state?.returnTo) ? location.state.returnTo : '/dashboard';
+  const requestedReturnTo = location.state?.returnTo;
+  const requestedReturnPath = typeof requestedReturnTo === 'string'
+    ? requestedReturnTo.split(/[?#]/, 1)[0]
+    : '';
+  const isSafeReturnTo = typeof requestedReturnTo === 'string' &&
+    requestedReturnTo.startsWith('/') &&
+    !requestedReturnTo.startsWith('//') &&
+    !requestedReturnTo.includes('\\') &&
+    ACTION_PATHS.has(requestedReturnPath);
+  const returnTo = isSafeReturnTo ? requestedReturnTo : '/dashboard';
+  const returnPath = isSafeReturnTo ? requestedReturnPath : '/dashboard';
   const returnState = location.state?.returnState;
   const isArabic = language === 'ar';
 
@@ -32,6 +46,10 @@ const AccountRequired: React.FC = () => {
     '/businesstransfer': 'action_complete_transfer',
     '/BusinessTransferbuy': 'action_buy_transfer',
     '/BusinessTransfersell': 'action_sell_transfer',
+    '/add-phone': 'sell_phone',
+    '/phones-for-sale': 'action_browse_phones',
+    '/publish-ad': 'publish_ad',
+    '/offersgallery': 'action_open_offer',
   };
 
   const chooseAccount = (type: 'personal' | 'business') => {
@@ -49,7 +67,7 @@ const AccountRequired: React.FC = () => {
         <div className="mb-6 flex min-h-14 items-center gap-3 rounded-xl bg-gradient-to-r from-[#053060] to-[#0a4d8c] p-2 shadow-md">
           <BackButton to="/dashboard" className="shrink-0" />
           <h1 className="flex-1 text-center text-lg font-bold leading-snug text-white sm:text-xl">
-            {t('continue_action', { action: t(actionTranslationKey[returnTo] || 'create_account') })}
+            {t('continue_action', { action: t(actionTranslationKey[returnPath] || 'create_account') })}
           </h1>
         </div>
         <Card className="overflow-hidden border border-[#b9dce6] border-t-4 border-t-orange-500 bg-white shadow-[0_8px_24px_rgba(5,48,96,0.14)]">

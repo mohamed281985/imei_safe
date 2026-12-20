@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { decryptIMEI } from '@/lib/imeiCrypto';
 import { renderNotificationBody } from '@/lib/notificationDisplay';
+import { getSafeNotificationPath } from '@/lib/notificationNavigation';
 
 interface Notification {
   id: string;
@@ -24,6 +25,7 @@ interface Notification {
   imei?: string;
   metadata?: {
     imei?: string;
+    image_url?: string;
     [key: string]: any;
   };
 }
@@ -89,7 +91,14 @@ const NotificationBell: React.FC = () => {
             state: { finderPhone: typeof finderPhone === 'string' ? finderPhone : null }
           });
           setShowNotifications(false);
+          return;
         }
+      }
+
+      const notificationPath = getSafeNotificationPath(notification.metadata?.url);
+      if (notificationPath) {
+        navigate(notificationPath);
+        setShowNotifications(false);
       }
     } catch (err) {
       console.error('خطأ في معالجة النقر على الإشعار:', err);
@@ -259,6 +268,14 @@ const NotificationBell: React.FC = () => {
                         {notification.title}
                       </h4>
                       <p className="text-sm text-gray-700 leading-relaxed">{renderNotificationBody(notification.body, notification.notification_type || notification.type)}</p>
+                      {notification.metadata?.image_url && (
+                        <img
+                          src={notification.metadata.image_url}
+                          alt={notification.title}
+                          loading="lazy"
+                          className="mt-3 max-h-40 w-full rounded-lg object-cover"
+                        />
+                      )}
                       <div className="flex items-center mt-3 text-xs text-gray-500">
                         <Clock className="h-3 w-3 ml-1" />
                         <span>{new Date(notification.created_at).toLocaleDateString('ar-SA')}</span>

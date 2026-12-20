@@ -143,6 +143,8 @@ export default {
   "action_complete_transfer": "Finaliser le transfert de propriété",
   "action_buy_transfer": "Acheter un téléphone et transférer sa propriété",
   "action_sell_transfer": "Vendre un téléphone et transférer sa propriété",
+  "action_browse_phones": "Parcourir les téléphones à vendre",
+  "action_open_offer": "Voir les détails de l'offre",
   "welcome_back": "Bon retour",
   "email_placeholder": "user@example.com",
   "business_signup_title": "Inscription entreprise",

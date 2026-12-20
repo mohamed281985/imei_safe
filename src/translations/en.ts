@@ -132,6 +132,8 @@ export default {
   "action_complete_transfer": "Complete ownership transfer",
   "action_buy_transfer": "Buy a phone and transfer ownership",
   "action_sell_transfer": "Sell a phone and transfer ownership",
+  "action_browse_phones": "Browse phones for sale",
+  "action_open_offer": "Open offer details",
   "welcome_back": "Welcome Back",
   "email_placeholder": "user@example.com",
   "business_signup_title": "Business Account Registration",
