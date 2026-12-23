@@ -1,3 +1,16 @@
+const AUTH_REQUIRED_RETURN_PATHS = new Set([
+  '/register-phone',
+  '/report',
+  '/ownership-transfer',
+  '/businesstransfer',
+  '/BusinessTransferbuy',
+  '/BusinessTransfersell',
+  '/add-phone',
+  '/phones-for-sale',
+  '/publish-ad',
+  '/offersgallery',
+]);
+
 export const getSafeNotificationPath = (value: unknown): string | null => {
   if (typeof value !== 'string') return null;
   const path = value.trim();
@@ -16,4 +29,16 @@ export const getSafeNotificationPath = (value: unknown): string | null => {
   } catch {
     return null;
   }
+};
+
+export const getSafePostLoginPath = (value: unknown): string | null => {
+  const safePath = getSafeNotificationPath(value);
+  if (!safePath) return null;
+
+  const pathname = safePath.split(/[?#]/, 1)[0];
+  if (AUTH_REQUIRED_RETURN_PATHS.has(pathname) || /^\/reward-offer\/[^/]+$/.test(pathname)) {
+    return safePath;
+  }
+
+  return null;
 };

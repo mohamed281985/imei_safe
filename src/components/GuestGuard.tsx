@@ -2,6 +2,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { getSafePostLoginPath } from '../lib/notificationNavigation';
 
 interface GuestGuardProps {
   children: React.ReactNode;
@@ -22,9 +23,7 @@ const GuestGuard: React.FC<GuestGuardProps> = ({ children }) => {
   }
   
   if (isAuthenticated) {
-    // Redirect to dashboard if already logged in
-    // First check if there's a redirect in state, otherwise go to dashboard
-    const returnPath = location.state?.from || '/dashboard';
+    const returnPath = getSafePostLoginPath(location.state?.returnTo || location.state?.from) || '/dashboard';
     return <Navigate to={returnPath} replace />;
   }
   

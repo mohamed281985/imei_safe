@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { supabase } from '@/lib/supabase'; // استيراد supabase
+import { getSafePostLoginPath } from '@/lib/notificationNavigation';
 
 // إضافة prop لإخفاء حقل رقم الهاتف
 interface LoginFormProps {
@@ -28,17 +29,7 @@ export function LoginForm({
   const params = new URLSearchParams(location.search);
   const redirect = params.get('redirect');
   const requestedReturnTo = location.state?.returnTo || redirect;
-  const allowedReturnPaths = ['/register-phone', '/report', '/ownership-transfer', '/businesstransfer', '/BusinessTransferbuy', '/BusinessTransfersell', '/add-phone', '/phones-for-sale', '/publish-ad', '/offersgallery'];
-  const requestedReturnPath = typeof requestedReturnTo === 'string'
-    ? requestedReturnTo.split(/[?#]/, 1)[0]
-    : '';
-  const safeRedirect = typeof requestedReturnTo === 'string' &&
-    requestedReturnTo.startsWith('/') &&
-    !requestedReturnTo.startsWith('//') &&
-    !requestedReturnTo.includes('\\') &&
-    allowedReturnPaths.includes(requestedReturnPath)
-    ? requestedReturnTo
-    : null;
+  const safeRedirect = getSafePostLoginPath(requestedReturnTo);
   
   const [email, setEmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');

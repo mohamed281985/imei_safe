@@ -7,35 +7,15 @@ import PageContainer from '@/components/PageContainer';
 import BackButton from '@/components/BackButton';
 import Logo from '@/components/Logo';
 import { useLanguage } from '@/contexts/LanguageContext';
-
-const ACTION_PATHS = new Set([
-  '/register-phone',
-  '/report',
-  '/ownership-transfer',
-  '/businesstransfer',
-  '/BusinessTransferbuy',
-  '/BusinessTransfersell',
-  '/add-phone',
-  '/phones-for-sale',
-  '/publish-ad',
-  '/offersgallery',
-]);
+import { getSafePostLoginPath } from '@/lib/notificationNavigation';
 
 const AccountRequired: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { language, t } = useLanguage();
   const requestedReturnTo = location.state?.returnTo;
-  const requestedReturnPath = typeof requestedReturnTo === 'string'
-    ? requestedReturnTo.split(/[?#]/, 1)[0]
-    : '';
-  const isSafeReturnTo = typeof requestedReturnTo === 'string' &&
-    requestedReturnTo.startsWith('/') &&
-    !requestedReturnTo.startsWith('//') &&
-    !requestedReturnTo.includes('\\') &&
-    ACTION_PATHS.has(requestedReturnPath);
-  const returnTo = isSafeReturnTo ? requestedReturnTo : '/dashboard';
-  const returnPath = isSafeReturnTo ? requestedReturnPath : '/dashboard';
+  const returnTo = getSafePostLoginPath(requestedReturnTo) || '/dashboard';
+  const returnPath = returnTo.split(/[?#]/, 1)[0];
   const returnState = location.state?.returnState;
   const isArabic = language === 'ar';
 

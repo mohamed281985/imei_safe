@@ -1,5 +1,24 @@
 import { supabase } from './supabase';
 
+const isMetadataRecord = (value: unknown): value is Record<string, unknown> => (
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+);
+
+const normalizeNotificationMetadata = (metadata: unknown): Record<string, unknown> | null => {
+  let parsedMetadata = metadata;
+
+  if (typeof parsedMetadata === 'string') {
+    try {
+      parsedMetadata = JSON.parse(parsedMetadata);
+    } catch (error) {
+      console.warn('Invalid JSON in notification metadata', error);
+      return null;
+    }
+  }
+
+  return isMetadataRecord(parsedMetadata) ? parsedMetadata : null;
+};
+
 export interface NotificationPayload {
   title: string;
   body: string;
@@ -43,7 +62,12 @@ export const getUserNotifications = async (
   if (userResult.error) throw userResult.error;
   if (legacyEmailResult.error) throw legacyEmailResult.error;
 
-  return [...(userResult.data || []), ...(legacyEmailResult.data || [])].sort(
+  return [...(userResult.data || []), ...(legacyEmailResult.data || [])]
+    .map((notification) => ({
+      ...notification,
+      metadata: normalizeNotificationMetadata(notification.metadata)
+    }))
+    .sort(
     (left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()
   );
 };
