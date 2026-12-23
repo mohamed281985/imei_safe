@@ -1683,13 +1683,13 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
       approved: ['sending', 'cancelled'],
       sending: ['completed', 'failed'],
       completed: [],
-      failed: ['sending'],
+      failed: ['sending', 'pending_approval'],
       cancelled: []
     };
     return (transitions[fromStatus] || []).includes(toStatus);
   };
 
-  // PATCH /admin/notification-campaigns/:id/submit - submit draft for approval
+  // PATCH /admin/notification-campaigns/:id/submit - submit draft or safely retry a failed campaign
   app.patch('/admin/notification-campaigns/:id/submit', verifyJwtToken, async (req, res) => {
     try {
       const acting = req.user || null;
@@ -1736,26 +1736,51 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         return res.status(404).json({ success: false, error: 'Campaign not found' });
       }
 
-      if (campaign.status !== 'draft') {
+      if (!['draft', 'failed'].includes(campaign.status)) {
         return res.status(400).json({ success: false, error: `Cannot submit campaign with status=${campaign.status}` });
       }
 
+      if (campaign.status === 'failed') {
+        try {
+          const notificationState = await fetchCampaignNotificationState(supabase, campaign.id);
+          if (notificationState.hasExisting) {
+            return res.status(409).json({
+              success: false,
+              error: 'Cannot resubmit campaign because notifications were already created; verify delivery before retrying'
+            });
+          }
+        } catch (existingNotificationsErr) {
+          console.error('/admin/notification-campaigns/:id/submit existing notifications fetch error', existingNotificationsErr);
+          return res.status(500).json({ success: false, error: 'Failed to check existing campaign notifications' });
+        }
+      }
+
       const now = new Date().toISOString();
+      const updateValues = {
+        status: 'pending_approval',
+        submitted_by: acting.id,
+        submitted_at: now,
+        updated_at: now
+      };
+      if (campaign.status === 'failed') {
+        updateValues.approved_by = null;
+        updateValues.approved_at = null;
+      }
+
       const { data: updated, error: updateErr } = await supabase
         .from('notification_campaigns')
-        .update({
-          status: 'pending_approval',
-          submitted_by: acting.id,
-          submitted_at: now,
-          updated_at: now
-        })
+        .update(updateValues)
         .eq('id', id)
+        .eq('status', campaign.status)
         .select('*')
         .maybeSingle();
 
       if (updateErr) {
         console.error('/admin/notification-campaigns/:id/submit update error', updateErr);
         return res.status(500).json({ success: false, error: 'Failed to update campaign' });
+      }
+      if (!updated) {
+        return res.status(409).json({ success: false, error: 'Campaign status changed; reload before submitting again' });
       }
 
       try {

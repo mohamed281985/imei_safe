@@ -207,11 +207,12 @@ Authorization: Bearer <JWT_TOKEN>
 
 **الشروط:**
 - صلاحية `can_send_notifications` مطلوبة
-- الحملة يجب أن تكون `status='draft'`
+- الحملة يجب أن تكون `status='draft'`، أو `failed` بشرط عدم إنشاء إشعارات سابقة لها
 
 **التحديثات:**
 - `status` → `pending_approval`
 - حفظ `submitted_by` و `submitted_at`
+- عند إعادة تقديم حملة `failed`، تُمسح بيانات الموافقة السابقة وتلزم موافقة جديدة
 
 **Audit Logging:**
 ```
