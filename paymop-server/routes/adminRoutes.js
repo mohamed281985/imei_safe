@@ -8,6 +8,7 @@ import {
   normalizeStoragePath
 } from '../utils/qrCardUtils.js';
 import { createReportImageSignedUrl } from '../utils/reportImageUrl.js';
+import { fetchCampaignNotificationState } from '../utils/notificationMetadata.js';
 export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToken, logAudit: rawLogAudit, resend, sendFCMNotificationV1: sendFCMFn }) {
   const logAudit = (config) => rawLogAudit({ supabase, ...config });
   // Deep decrypt helper: recursively decrypt strings or encrypted objects.
@@ -2024,8 +2025,11 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         return res.status(404).json({ success: false, error: 'Campaign not found' });
       }
 
-      if (campaign.status !== 'approved') {
-        return res.status(400).json({ success: false, error: `Campaign must be approved before sending (current status=${campaign.status})` });
+      if (!['approved', 'failed'].includes(campaign.status)) {
+        return res.status(400).json({
+          success: false,
+          error: `Campaign must be approved or safely retryable after failure (current status=${campaign.status})`
+        });
       }
 
       if (!campaign.approved_by) {
@@ -2057,6 +2061,24 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         return res.status(400).json({ success: false, error: 'Campaign image URL must be a valid HTTPS URL' });
       }
 
+      let existingNotificationUserIds;
+      let hasExistingCampaignNotifications;
+      try {
+        const notificationState = await fetchCampaignNotificationState(supabase, campaign.id);
+        existingNotificationUserIds = notificationState.userIds;
+        hasExistingCampaignNotifications = notificationState.hasExisting;
+      } catch (existingNotificationsErr) {
+        console.error('/admin/notification-campaigns/:id/send existing notifications fetch error', existingNotificationsErr);
+        return res.status(500).json({ success: false, error: 'Failed to check existing campaign notifications' });
+      }
+
+      if (campaign.status === 'failed' && hasExistingCampaignNotifications) {
+        return res.status(409).json({
+          success: false,
+          error: 'Cannot retry campaign because notifications were already created; verify delivery before retrying'
+        });
+      }
+
       const now = new Date().toISOString();
 
       // Update to 'sending' status
@@ -2068,7 +2090,7 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
           updated_at: now
         })
         .eq('id', id)
-        .eq('status', 'approved')  // Transaction: only update if still approved
+        .eq('status', campaign.status)
         .select('*')
         .maybeSingle();
 
@@ -2111,23 +2133,6 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
         let inboxNotificationCount = 0;
         const invalidTokenUserIds = [];
 
-        const existingNotificationUserIds = new Set();
-        for (let offset = 0; ; offset += 1000) {
-          const { data: existingNotifications, error: existingNotificationsErr } = await supabase
-            .from('notifications')
-            .select('user_id')
-            .contains('metadata', { campaign_id: String(campaign.id) })
-            .range(offset, offset + 999);
-
-          if (existingNotificationsErr) throw existingNotificationsErr;
-          for (const notification of existingNotifications || []) {
-            if (typeof notification.user_id === 'string') {
-              existingNotificationUserIds.add(notification.user_id);
-            }
-          }
-          if ((existingNotifications || []).length < 1000) break;
-        }
-
         const inboxNotifications = campaignRecipients
           .filter((recipient) => !existingNotificationUserIds.has(recipient.userId))
           .map((recipient) => ({
@@ -2138,11 +2143,11 @@ export function registerAdminRoutes({ app, supabase, decryptField, verifyJwtToke
             notification_type: 'admin_campaign',
             is_read: false,
             created_at: completedAt,
-            metadata: {
+            metadata: JSON.stringify({
               campaign_id: String(campaign.id),
               ...(isSafeCampaignUrl ? { url: campaignUrl } : {}),
               ...(isSafeCampaignImageUrl ? { image_url: campaignImageUrl } : {})
-            }
+            })
           }));
 
         for (let i = 0; i < inboxNotifications.length; i += 500) {
